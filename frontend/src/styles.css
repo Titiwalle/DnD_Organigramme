@@ -415,3 +415,7 @@ label.check-row.edit:hover { background: var(--surface); }
 .toggle-switch.on .toggle-knob { left: 45px; background: var(--gold-bright); }
 .toggle-text { position: absolute; top: 50%; transform: translateY(-50%); right: 10px; font-family: var(--font-mono); font-size: 11px; font-weight: 600; letter-spacing: .06em; color: var(--text-dim); }
 .toggle-switch.on .toggle-text { right: auto; left: 11px; color: var(--gold-bright); }
+
+/* Le panneau de détail défile sans barre visible (molette, tactile et clavier marchent toujours). */
+.detail-panel, .detail-body { scrollbar-width: none; }
+.detail-panel::-webkit-scrollbar, .detail-body::-webkit-scrollbar { display: none; }
