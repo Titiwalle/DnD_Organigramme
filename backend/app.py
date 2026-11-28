@@ -1,27 +1,23 @@
-import os
-import json
-import uuid
-import time
-import tempfile
-import zipfile
 import io
+import json
+import os
+import re
+import secrets
+import sys
+import threading
+import time
+import uuid
+import zipfile
 from functools import wraps
 
-from flask import Flask, jsonify, request, abort, session, send_file
-from flask_cors import CORS
-from werkzeug.security import generate_password_hash, check_password_hash
+from flask import Flask, abort, jsonify, request, send_file, session
+from pymongo.errors import DuplicateKeyError
+from werkzeug.middleware.proxy_fix import ProxyFix
+from werkzeug.security import check_password_hash, generate_password_hash
+
+from db import ensure_indexes, get_db, get_setting, set_setting, strip_id
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DATA_DIR = os.path.join(BASE_DIR, "data")
-DATA_FILE = os.path.join(DATA_DIR, "characters.json")
-STATUTS_FILE = os.path.join(DATA_DIR, "statuts.json")
-USERS_FILE = os.path.join(DATA_DIR, "users.json")
-RELATIONS_FILE = os.path.join(DATA_DIR, "relations.json")
-AFFECTATIONS_FILE = os.path.join(DATA_DIR, "affectations.json")
-ROLES_FILE = os.path.join(DATA_DIR, "roles.json")
-RELATION_TYPES_FILE = os.path.join(DATA_DIR, "relation_types.json")
-CANVAS_LAYOUTS_FILE = os.path.join(DATA_DIR, "canvas_layouts.json")
-MASCOT_CONFIG_FILE = os.path.join(DATA_DIR, "mascot_config.json")
 
 MAX_MASCOT_VALUE_LENGTH = 1_800_000  # ~ image de 1.3 Mo encodée en base64, ou du texte largement suffisant
 MASCOT_STATES = ("talking", "clicked", "hover")
@@ -73,11 +69,36 @@ DEFAULT_RELATION_TYPES = [
     {"name": "Autre", "color": "#786c56", "showArrow": True},
 ]
 
-FRONTEND_DIST = os.path.join(BASE_DIR, "..", "frontend", "dist")
+# Réglages partagés (collection settings) : clé -> valeur par défaut
+SETTINGS_DEFAULTS = {
+    "statuts": DEFAULT_STATUTS,
+    "affectations": DEFAULT_AFFECTATIONS,
+    "roles": DEFAULT_ROLES,
+    "relation_types": DEFAULT_RELATION_TYPES,
+    "mascot_config": {},
+}
+
+FRONTEND_DIST = os.environ.get("FRONTEND_DIST") or os.path.join(BASE_DIR, "..", "frontend", "dist")
 
 app = Flask(__name__, static_folder=FRONTEND_DIST, static_url_path="")
-app.secret_key = os.environ.get("SECRET_KEY", "dev-secret-a-changer-en-prod")
-CORS(app, supports_credentials=True)
+
+# Clé qui signe les cookies de session. Sans SECRET_KEY, une clé aléatoire est tirée à chaque
+# démarrage (les sessions sautent au redémarrage, mais personne ne peut deviner la clé).
+_secret = os.environ.get("SECRET_KEY")
+if not _secret:
+    print("ATTENTION : SECRET_KEY absente, clé de session aléatoire (sessions perdues au redémarrage).",
+          file=sys.stderr)
+    _secret = secrets.token_hex(32)
+app.secret_key = _secret
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    # En production (HTTPS), le cookie n'est jamais envoyé en clair.
+    SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE") == "1",
+)
+# Derrière Caddy : la vraie adresse du visiteur est dans X-Forwarded-For (sert à la limite de tentatives).
+if os.environ.get("BEHIND_PROXY") == "1":
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
 
 @app.get("/")
@@ -85,77 +106,66 @@ def serve_frontend():
     return app.send_static_file("index.html")
 
 
-def write_json_atomic(path, data):
-    """Écrit un fichier JSON de façon atomique (fichier temporaire + remplacement),
-    pour qu'une écriture ne puisse jamais laisser un fichier à moitié écrit/corrompu,
-    même si deux sauvegardes se produisent presque en même temps."""
-    dir_name = os.path.dirname(path)
-    fd, tmp_path = tempfile.mkstemp(dir=dir_name, suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-        os.replace(tmp_path, path)
-    except Exception:
-        if os.path.exists(tmp_path):
-            os.remove(tmp_path)
-        raise
+def now_ms():
+    return int(time.time() * 1000)
+
+
+def db():
+    return get_db()
 
 
 def ensure_storage():
-    os.makedirs(DATA_DIR, exist_ok=True)
-    if not os.path.exists(DATA_FILE):
-        with open(DATA_FILE, "w", encoding="utf-8") as f:
-            json.dump([], f)
-    if not os.path.exists(STATUTS_FILE):
-        with open(STATUTS_FILE, "w", encoding="utf-8") as f:
-            json.dump(DEFAULT_STATUTS, f, ensure_ascii=False, indent=2)
-    if not os.path.exists(USERS_FILE):
-        admin = {
-            "username": "Admin",
-            "passwordHash": generate_password_hash("UneChouette"),
-            "role": "admin",
-            "createdAt": now_ms(),
-        }
-        with open(USERS_FILE, "w", encoding="utf-8") as f:
-            json.dump([admin], f, ensure_ascii=False, indent=2)
-    if not os.path.exists(RELATIONS_FILE):
-        with open(RELATIONS_FILE, "w", encoding="utf-8") as f:
-            json.dump([], f)
-    if not os.path.exists(AFFECTATIONS_FILE):
-        with open(AFFECTATIONS_FILE, "w", encoding="utf-8") as f:
-            json.dump(DEFAULT_AFFECTATIONS, f, ensure_ascii=False, indent=2)
-    if not os.path.exists(ROLES_FILE):
-        with open(ROLES_FILE, "w", encoding="utf-8") as f:
-            json.dump(DEFAULT_ROLES, f, ensure_ascii=False, indent=2)
-    if not os.path.exists(RELATION_TYPES_FILE):
-        with open(RELATION_TYPES_FILE, "w", encoding="utf-8") as f:
-            json.dump(DEFAULT_RELATION_TYPES, f, ensure_ascii=False, indent=2)
-    if not os.path.exists(CANVAS_LAYOUTS_FILE):
-        with open(CANVAS_LAYOUTS_FILE, "w", encoding="utf-8") as f:
-            json.dump({}, f)
-    if not os.path.exists(MASCOT_CONFIG_FILE):
-        with open(MASCOT_CONFIG_FILE, "w", encoding="utf-8") as f:
-            json.dump({}, f)
+    """Crée les index, les réglages par défaut et, si aucun compte n'existe, le compte Admin
+    (mot de passe lu dans ADMIN_PASSWORD : il n'y a plus de mot de passe par défaut dans le code)."""
+    ensure_indexes()
+    for key, default in SETTINGS_DEFAULTS.items():
+        db().settings.update_one({"_id": key}, {"$setOnInsert": {"value": default}}, upsert=True)
+    if db().users.count_documents({}) == 0:
+        admin_password = os.environ.get("ADMIN_PASSWORD")
+        if admin_password:
+            try:
+                db().users.insert_one({
+                    "_id": "admin",
+                    "username": "Admin",
+                    "passwordHash": generate_password_hash(admin_password),
+                    "role": "admin",
+                    "createdAt": now_ms(),
+                })
+                print("Compte Admin créé (mot de passe tiré de ADMIN_PASSWORD).", file=sys.stderr)
+            except DuplicateKeyError:
+                pass  # un autre processus l'a créé en même temps
+        else:
+            print("ATTENTION : aucun compte et ADMIN_PASSWORD absente, personne ne peut se connecter.",
+                  file=sys.stderr)
 
 
-def load_data():
-    ensure_storage()
-    with open(DATA_FILE, "r", encoding="utf-8") as f:
-        return json.load(f)
+_storage_ready = False
+_storage_lock = threading.Lock()
 
 
-def save_data(data):
-    write_json_atomic(DATA_FILE, data)
+@app.before_request
+def _init_storage_once():
+    global _storage_ready
+    if not _storage_ready:
+        with _storage_lock:
+            if not _storage_ready:
+                ensure_storage()
+                _storage_ready = True
 
+
+def ci_regex(value):
+    """Filtre MongoDB « égal à value, sans tenir compte de la casse »."""
+    return {"$regex": f"^{re.escape(value)}$", "$options": "i"}
+
+
+# ---------- Réglages partagés ----------
 
 def load_statuts():
-    ensure_storage()
-    with open(STATUTS_FILE, "r", encoding="utf-8") as f:
-        return json.load(f)
+    return get_setting("statuts", DEFAULT_STATUTS)
 
 
 def save_statuts(statuts):
-    write_json_atomic(STATUTS_FILE, statuts)
+    set_setting("statuts", statuts)
 
 
 def remember_statut(value):
@@ -170,15 +180,13 @@ def remember_statut(value):
 
 
 def load_affectations():
-    ensure_storage()
-    with open(AFFECTATIONS_FILE, "r", encoding="utf-8") as f:
-        raw = json.load(f)
+    raw = get_setting("affectations", DEFAULT_AFFECTATIONS)
     # Compatibilité : d'anciennes installations stockent une simple liste de noms (chaînes).
     return [a if isinstance(a, dict) else {"name": a, "color": DEFAULT_AFFECTATION_COLOR} for a in raw]
 
 
 def save_affectations(affectations):
-    write_json_atomic(AFFECTATIONS_FILE, affectations)
+    set_setting("affectations", affectations)
 
 
 def find_affectation(affectations, name):
@@ -186,14 +194,12 @@ def find_affectation(affectations, name):
 
 
 def load_roles():
-    ensure_storage()
-    with open(ROLES_FILE, "r", encoding="utf-8") as f:
-        raw = json.load(f)
+    raw = get_setting("roles", DEFAULT_ROLES)
     return [r if isinstance(r, dict) else {"name": r, "color": DEFAULT_AFFECTATION_COLOR} for r in raw]
 
 
 def save_roles(roles):
-    write_json_atomic(ROLES_FILE, roles)
+    set_setting("roles", roles)
 
 
 def find_role(roles, name):
@@ -201,9 +207,7 @@ def find_role(roles, name):
 
 
 def load_relation_types():
-    ensure_storage()
-    with open(RELATION_TYPES_FILE, "r", encoding="utf-8") as f:
-        raw = json.load(f)
+    raw = get_setting("relation_types", DEFAULT_RELATION_TYPES)
     # Compatibilité : d'anciennes installations stockent une simple liste de noms (chaînes),
     # ou des objets sans showArrow (ajouté plus tard).
     result = []
@@ -217,35 +221,15 @@ def load_relation_types():
 
 
 def save_relation_types(types):
-    write_json_atomic(RELATION_TYPES_FILE, _autre_last(types))
-
-
-def load_canvas_layouts():
-    ensure_storage()
-    try:
-        with open(CANVAS_LAYOUTS_FILE, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except (json.JSONDecodeError, ValueError):
-        # Fichier corrompu (ex: deux écritures concurrentes avant le passage à
-        # l'écriture atomique) : on repart d'une base vide plutôt que de planter.
-        return {}
-
-
-def save_canvas_layouts(layouts):
-    write_json_atomic(CANVAS_LAYOUTS_FILE, layouts)
+    set_setting("relation_types", _autre_last(types))
 
 
 def load_mascot_config():
-    ensure_storage()
-    try:
-        with open(MASCOT_CONFIG_FILE, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except (json.JSONDecodeError, ValueError):
-        return {}
+    return get_setting("mascot_config", {})
 
 
 def save_mascot_config(config):
-    write_json_atomic(MASCOT_CONFIG_FILE, config)
+    set_setting("mascot_config", config)
 
 
 def _autre_last(types):
@@ -271,32 +255,19 @@ def remember_relation_type(value):
         save_relation_types(types)
 
 
-def load_users():
-    ensure_storage()
-    with open(USERS_FILE, "r", encoding="utf-8") as f:
-        return json.load(f)
+# ---------- Comptes ----------
 
-
-def save_users(users):
-    write_json_atomic(USERS_FILE, users)
-
-
-def find_user(users, username):
-    return next((u for u in users if u["username"].lower() == username.lower()), None)
-
-
-def load_relations():
-    ensure_storage()
-    with open(RELATIONS_FILE, "r", encoding="utf-8") as f:
-        return json.load(f)
-
-
-def save_relations(relations):
-    write_json_atomic(RELATIONS_FILE, relations)
+def find_user(username):
+    return db().users.find_one({"_id": (username or "").lower()})
 
 
 def public_user(u):
+    """Ce que l'API montre d'un compte : jamais le hachage du mot de passe."""
     return {"username": u["username"], "role": u["role"], "createdAt": u["createdAt"]}
+
+
+def other_admins_count(username):
+    return db().users.count_documents({"role": "admin", "_id": {"$ne": username.lower()}})
 
 
 def login_required(fn):
@@ -314,8 +285,7 @@ def write_access_required(fn):
     sa propre vue, lecture seule ou non."""
     @wraps(fn)
     def wrapper(*args, **kwargs):
-        users = load_users()
-        current = find_user(users, session.get("username", ""))
+        current = find_user(session.get("username", ""))
         if current and current["role"] == "lecteur":
             return jsonify({"error": "Ton compte est en lecture seule."}), 403
         return fn(*args, **kwargs)
@@ -325,8 +295,7 @@ def write_access_required(fn):
 def admin_required(fn):
     @wraps(fn)
     def wrapper(*args, **kwargs):
-        users = load_users()
-        current = find_user(users, session.get("username", ""))
+        current = find_user(session.get("username", ""))
         if not current or current["role"] != "admin":
             return jsonify({"error": "Réservé aux comptes admin."}), 403
         return fn(*args, **kwargs)
@@ -354,15 +323,41 @@ def thetas_required(fn):
     return wrapper
 
 
-def now_ms():
-    return int(time.time() * 1000)
+# ---------- Limite de tentatives de connexion ----------
+# 10 échecs en 15 min, par adresse IP ou par pseudo, bloquent les essais suivants (en mémoire :
+# le serveur tourne avec un seul processus).
+LOGIN_WINDOW_S = 15 * 60
+LOGIN_MAX_FAILURES = 10
+_login_failures = {}
+_login_lock = threading.Lock()
 
 
-def find_character(data, char_id):
-    for c in data:
-        if c["id"] == char_id:
-            return c
-    return None
+def _recent_failures(key, now):
+    stamps = [t for t in _login_failures.get(key, []) if now - t < LOGIN_WINDOW_S]
+    if stamps:
+        _login_failures[key] = stamps
+    else:
+        _login_failures.pop(key, None)
+    return stamps
+
+
+def login_blocked(keys):
+    now = time.time()
+    with _login_lock:
+        return any(len(_recent_failures(k, now)) >= LOGIN_MAX_FAILURES for k in keys)
+
+
+def record_login_failure(keys):
+    now = time.time()
+    with _login_lock:
+        for k in keys:
+            _login_failures.setdefault(k, []).append(now)
+
+
+# ---------- Fiches ----------
+
+def find_character(char_id):
+    return db().characters.find_one({"_id": char_id})
 
 
 def can_view_character(character, username):
@@ -377,30 +372,51 @@ def can_view_character(character, username):
     return False
 
 
-def relation_endpoint_visible(kind, char_id, username, data=None):
+def characters_visibility_index():
+    """{id: fiche réduite} pour décider vite de la visibilité des liens (sans les avatars)."""
+    return {
+        c["_id"]: c
+        for c in db().characters.find({}, {"notRelease": 1, "createdBy": 1})
+    }
+
+
+def relation_endpoint_visible(kind, char_id, username, index=None):
     if kind != "character":
         return True
-    data = data if data is not None else load_data()
-    character = find_character(data, char_id)
+    character = index.get(char_id) if index is not None else find_character(char_id)
     if not character:
         return True  # personnage supprimé : rien à cacher, laisse la route gérer le 404
     return can_view_character(character, username)
 
 
+def save_character(character):
+    doc = dict(character)
+    doc["_id"] = character["id"]
+    db().characters.replace_one({"_id": doc["_id"]}, doc, upsert=True)
+
+
 @app.get("/api/health")
 def health():
+    try:
+        db().command("ping")
+    except Exception:
+        return jsonify({"status": "db-unreachable"}), 503
     return jsonify({"status": "ok"})
 
 
 @app.post("/api/login")
 def login():
-    body = request.get_json(force=True) or {}
+    body = request.get_json(force=True, silent=True) or {}
     username = (body.get("username") or "").strip()
     password = body.get("password") or ""
-    users = load_users()
-    user = find_user(users, username)
+    keys = ("ip:" + (request.remote_addr or "?"), "user:" + username.lower())
+    if login_blocked(keys):
+        return jsonify({"error": "Trop de tentatives. Réessaie dans 15 minutes."}), 429
+    user = find_user(username)
     if not user or not check_password_hash(user["passwordHash"], password):
+        record_login_failure(keys)
         return jsonify({"error": "Identifiants incorrects."}), 401
+    session.clear()
     session["username"] = user["username"]
     session["role"] = user["role"]
     return jsonify(public_user(user))
@@ -416,8 +432,7 @@ def logout():
 def me():
     if "username" not in session:
         return jsonify(None)
-    users = load_users()
-    current = find_user(users, session["username"])
+    current = find_user(session["username"])
     if not current:
         session.clear()
         return jsonify(None)
@@ -429,7 +444,7 @@ def me():
 @login_required
 @main_admin_required
 def list_users():
-    users = load_users()
+    users = db().users.find({}, {"passwordHash": 0}).sort("createdAt", 1)
     return jsonify([public_user(u) for u in users])
 
 
@@ -445,18 +460,17 @@ def create_user():
     if not username or len(password) < 4:
         return jsonify({"error": "Pseudo requis, mot de passe de 4 caractères minimum."}), 400
 
-    users = load_users()
-    if find_user(users, username):
-        return jsonify({"error": "Ce pseudo existe déjà."}), 400
-
     user = {
+        "_id": username.lower(),
         "username": username,
         "passwordHash": generate_password_hash(password),
         "role": role,
         "createdAt": now_ms(),
     }
-    users.append(user)
-    save_users(users)
+    try:
+        db().users.insert_one(user)
+    except DuplicateKeyError:
+        return jsonify({"error": "Ce pseudo existe déjà."}), 400
     return jsonify(public_user(user)), 201
 
 
@@ -465,26 +479,26 @@ def create_user():
 @main_admin_required
 def update_user(username):
     body = request.get_json(force=True) or {}
-    users = load_users()
-    user = find_user(users, username)
+    user = find_user(username)
     if not user:
         abort(404)
 
+    changes = {}
     new_role = body.get("role")
     if new_role in ("admin", "member", "lecteur") and new_role != user["role"]:
-        if user["role"] == "admin" and new_role != "admin":
-            other_admins = [u for u in users if u["role"] == "admin" and u["username"].lower() != user["username"].lower()]
-            if not other_admins:
-                return jsonify({"error": "Il doit rester au moins un compte admin."}), 400
-        user["role"] = new_role
+        if user["role"] == "admin" and new_role != "admin" and other_admins_count(user["username"]) == 0:
+            return jsonify({"error": "Il doit rester au moins un compte admin."}), 400
+        changes["role"] = new_role
 
     new_password = body.get("password")
     if new_password:
         if len(new_password) < 4:
             return jsonify({"error": "Mot de passe de 4 caractères minimum."}), 400
-        user["passwordHash"] = generate_password_hash(new_password)
+        changes["passwordHash"] = generate_password_hash(new_password)
 
-    save_users(users)
+    if changes:
+        db().users.update_one({"_id": user["_id"]}, {"$set": changes})
+        user.update(changes)
     if user["username"].lower() == session.get("username", "").lower():
         session["role"] = user["role"]
     return jsonify(public_user(user))
@@ -494,19 +508,15 @@ def update_user(username):
 @login_required
 @main_admin_required
 def delete_user(username):
-    users = load_users()
-    user = find_user(users, username)
+    user = find_user(username)
     if not user:
         abort(404)
     if user["username"].lower() == session.get("username", "").lower():
         return jsonify({"error": "Impossible de supprimer ton propre compte."}), 400
-    if user["role"] == "admin":
-        other_admins = [u for u in users if u["role"] == "admin" and u["username"].lower() != user["username"].lower()]
-        if not other_admins:
-            return jsonify({"error": "Impossible de supprimer le dernier compte admin."}), 400
+    if user["role"] == "admin" and other_admins_count(user["username"]) == 0:
+        return jsonify({"error": "Impossible de supprimer le dernier compte admin."}), 400
 
-    users = [u for u in users if u["username"].lower() != username.lower()]
-    save_users(users)
+    db().users.delete_one({"_id": user["_id"]})
     return "", 204
 
 
@@ -584,14 +594,7 @@ def update_role(value):
         old_name = entry["name"]
         entry["name"] = new_name
         # Les fiches qui utilisaient l'ancien nom suivent le renommage.
-        data = load_data()
-        changed = False
-        for c in data:
-            if (c.get("role") or "").lower() == old_name.lower():
-                c["role"] = new_name
-                changed = True
-        if changed:
-            save_data(data)
+        db().characters.update_many({"role": ci_regex(old_name)}, {"$set": {"role": new_name}})
 
     color = (body.get("color") or "").strip()
     if color:
@@ -652,14 +655,9 @@ def update_affectation_color(value):
         old_name = entry["name"]
         entry["name"] = new_name
         # Les fiches qui utilisaient l'ancien nom suivent le renommage.
-        data = load_data()
-        changed = False
-        for c in data:
-            if (c.get("affectationType") or "").lower() == old_name.lower():
-                c["affectationType"] = new_name
-                changed = True
-        if changed:
-            save_data(data)
+        db().characters.update_many(
+            {"affectationType": ci_regex(old_name)}, {"$set": {"affectationType": new_name}}
+        )
 
     color = (body.get("color") or "").strip()
     if color:
@@ -746,8 +744,7 @@ def delete_relation_type(value):
 @app.get("/api/canvas-layout")
 @login_required
 def get_canvas_layout():
-    layouts = load_canvas_layouts()
-    saved = layouts.get(session["username"]) or {}
+    saved = db().canvas_layouts.find_one({"_id": session["username"]}) or {}
     return jsonify({
         "overrides": saved.get("overrides", {}),
         "zoom": saved.get("zoom", 1),
@@ -767,28 +764,25 @@ def save_canvas_layout():
         "zoom": body.get("zoom", 1),
         "panOffset": body.get("panOffset", {"x": 0, "y": 0}),
     }
-    layouts = load_canvas_layouts()
-    layouts[session["username"]] = layout_data
-    save_canvas_layouts(layouts)
+    db().canvas_layouts.replace_one(
+        {"_id": session["username"]}, {"_id": session["username"], **layout_data}, upsert=True
+    )
     return jsonify(layout_data)
 
 
 @app.delete("/api/canvas-layout")
 @login_required
 def reset_canvas_layout():
-    layouts = load_canvas_layouts()
-    layouts.pop(session["username"], None)
-    save_canvas_layouts(layouts)
+    db().canvas_layouts.delete_one({"_id": session["username"]})
     return "", 204
 
 
 @app.get("/api/characters")
 @login_required
 def list_characters():
-    data = load_data()
-    data = [c for c in data if can_view_character(c, session.get("username"))]
-    data.sort(key=lambda c: c.get("updatedAt", 0), reverse=True)
-    return jsonify(data)
+    username = session.get("username")
+    data = [strip_id(c) for c in db().characters.find().sort("updatedAt", -1)]
+    return jsonify([c for c in data if can_view_character(c, username)])
 
 
 @app.post("/api/characters")
@@ -826,9 +820,7 @@ def create_character():
         "updatedAt": ts,
     }
 
-    data = load_data()
-    data.append(character)
-    save_data(data)
+    save_character(character)
     remember_statut(character["affectationPlus"])
     return jsonify(character), 201
 
@@ -836,11 +828,10 @@ def create_character():
 @app.get("/api/characters/<char_id>")
 @login_required
 def get_character(char_id):
-    data = load_data()
-    character = find_character(data, char_id)
+    character = find_character(char_id)
     if not character or not can_view_character(character, session.get("username")):
         abort(404)
-    return jsonify(character)
+    return jsonify(strip_id(character))
 
 
 @app.put("/api/characters/<char_id>")
@@ -856,8 +847,7 @@ def update_character(char_id):
     if avatar is not None and len(avatar) > MAX_AVATAR_LENGTH:
         return jsonify({"error": "Image trop lourde, réessaie avec une image plus légère."}), 400
 
-    data = load_data()
-    character = find_character(data, char_id)
+    character = strip_id(find_character(char_id))
     if not character or not can_view_character(character, session.get("username")):
         abort(404)
 
@@ -886,7 +876,7 @@ def update_character(char_id):
             "updatedAt": ts,
         }
     )
-    save_data(data)
+    save_character(character)
     remember_statut(character["affectationPlus"])
     return jsonify(character)
 
@@ -894,13 +884,12 @@ def update_character(char_id):
 @app.get("/api/relations")
 @login_required
 def list_relations():
-    data = load_data()
+    index = characters_visibility_index()
     username = session.get("username")
-    relations = load_relations()
     relations = [
-        r for r in relations
-        if relation_endpoint_visible(r.get("fromKind", "character"), r["fromId"], username, data)
-        and relation_endpoint_visible(r.get("toKind", "character"), r["toId"], username, data)
+        strip_id(r) for r in db().relations.find().sort("createdAt", 1)
+        if relation_endpoint_visible(r.get("fromKind", "character"), r["fromId"], username, index)
+        and relation_endpoint_visible(r.get("toKind", "character"), r["toId"], username, index)
     ]
     return jsonify(relations)
 
@@ -925,7 +914,7 @@ def create_relation():
         return jsonify({"error": "Le type de lien est obligatoire."}), 400
 
     if from_kind == "character":
-        char = find_character(load_data(), from_id)
+        char = find_character(from_id)
         if not char or not can_view_character(char, session.get("username")):
             return jsonify({"error": "Personnage introuvable."}), 404
     else:
@@ -933,7 +922,7 @@ def create_relation():
             return jsonify({"error": "Affectation introuvable."}), 404
 
     if to_kind == "character":
-        char = find_character(load_data(), to_id)
+        char = find_character(to_id)
         if not char or not can_view_character(char, session.get("username")):
             return jsonify({"error": "Personnage introuvable."}), 404
     else:
@@ -951,9 +940,7 @@ def create_relation():
         "createdBy": session["username"],
         "createdAt": now_ms(),
     }
-    relations = load_relations()
-    relations.append(relation)
-    save_relations(relations)
+    db().relations.insert_one({"_id": relation["id"], **relation})
     if rel_type == "Autre":
         remember_relation_type(type_custom)
     return jsonify(relation), 201
@@ -963,17 +950,14 @@ def create_relation():
 @login_required
 @write_access_required
 def delete_relation(relation_id):
-    relations = load_relations()
-    relation = next((r for r in relations if r["id"] == relation_id), None)
+    relation = db().relations.find_one({"_id": relation_id})
     if not relation:
         abort(404)
-    data = load_data()
     username = session.get("username")
-    if not relation_endpoint_visible(relation.get("fromKind", "character"), relation["fromId"], username, data) or \
-       not relation_endpoint_visible(relation.get("toKind", "character"), relation["toId"], username, data):
+    if not relation_endpoint_visible(relation.get("fromKind", "character"), relation["fromId"], username) or \
+       not relation_endpoint_visible(relation.get("toKind", "character"), relation["toId"], username):
         abort(404)
-    relations = [r for r in relations if r["id"] != relation_id]
-    save_relations(relations)
+    db().relations.delete_one({"_id": relation_id})
     return "", 204
 
 
@@ -981,21 +965,16 @@ def delete_relation(relation_id):
 @login_required
 @write_access_required
 def delete_character(char_id):
-    data = load_data()
-    character = find_character(data, char_id)
+    character = find_character(char_id)
     if not character or not can_view_character(character, session.get("username")):
         abort(404)
-    data = [c for c in data if c["id"] != char_id]
-    save_data(data)
-
-    relations = load_relations()
-    relations = [
-        r for r in relations
-        if not (r.get("fromKind", "character") == "character" and r["fromId"] == char_id)
-        and not (r.get("toKind", "character") == "character" and r["toId"] == char_id)
-    ]
-    save_relations(relations)
-
+    db().characters.delete_one({"_id": char_id})
+    db().relations.delete_many({
+        "$or": [
+            {"fromId": char_id, "fromKind": {"$in": ["character", None]}},
+            {"toId": char_id, "toKind": {"$in": ["character", None]}},
+        ]
+    })
     return "", 204
 
 
@@ -1009,8 +988,7 @@ def upsert_testimony(char_id):
     if not text:
         return jsonify({"error": "Texte requis."}), 400
 
-    data = load_data()
-    character = find_character(data, char_id)
+    character = strip_id(find_character(char_id))
     if not character or not can_view_character(character, session.get("username")):
         abort(404)
 
@@ -1024,7 +1002,7 @@ def upsert_testimony(char_id):
         temoignages.append({"author": author, "text": text, "updatedAt": ts})
 
     character["updatedAt"] = ts
-    save_data(data)
+    save_character(character)
     return jsonify(character)
 
 
@@ -1034,14 +1012,13 @@ def upsert_testimony(char_id):
 def delete_testimony(char_id):
     author = session["username"]
 
-    data = load_data()
-    character = find_character(data, char_id)
+    character = strip_id(find_character(char_id))
     if not character or not can_view_character(character, session.get("username")):
         abort(404)
 
     character["temoignages"] = [t for t in character.get("temoignages", []) if t["author"] != author]
     character["updatedAt"] = now_ms()
-    save_data(data)
+    save_character(character)
     return jsonify(character)
 
 
@@ -1101,17 +1078,34 @@ def reset_mascot_state(state):
     return jsonify(config)
 
 
+def export_snapshot():
+    """Toutes les données au format des anciens fichiers JSON (mêmes noms), SANS les
+    hachages de mots de passe : l'export reste lisible par import_json.py."""
+    def ordered(cursor):
+        return [strip_id(d) for d in cursor]
+
+    layouts = {d["_id"]: strip_id(d) for d in db().canvas_layouts.find()}
+    return {
+        "characters.json": ordered(db().characters.find().sort("createdAt", 1)),
+        "users.json": [public_user(u) for u in db().users.find({}, {"passwordHash": 0}).sort("createdAt", 1)],
+        "relations.json": ordered(db().relations.find().sort("createdAt", 1)),
+        "statuts.json": load_statuts(),
+        "affectations.json": load_affectations(),
+        "roles.json": load_roles(),
+        "relation_types.json": load_relation_types(),
+        "canvas_layouts.json": layouts,
+        "mascot_config.json": load_mascot_config(),
+    }
+
+
 @app.get("/api/admin/export-data")
 @login_required
 @admin_required
 def export_data():
-    ensure_storage()
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
-        for filename in os.listdir(DATA_DIR):
-            filepath = os.path.join(DATA_DIR, filename)
-            if os.path.isfile(filepath):
-                zf.write(filepath, arcname=filename)
+        for filename, content in export_snapshot().items():
+            zf.writestr(filename, json.dumps(content, ensure_ascii=False, indent=2))
     buffer.seek(0)
     timestamp = time.strftime("%Y%m%d-%H%M%S")
     return send_file(
@@ -1123,5 +1117,5 @@ def export_data():
 
 
 if __name__ == "__main__":
-    ensure_storage()
-    app.run(debug=True, port=5000)
+    # Développement uniquement. En production : gunicorn (voir Dockerfile).
+    app.run(debug=os.environ.get("FLASK_DEBUG") == "1", port=5000)

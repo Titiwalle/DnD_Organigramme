@@ -1,0 +1,64 @@
+# Production sur le VPS OVH, dans /srv/registre (à côté de WatchMe, mais séparé).
+# Secrets dans /srv/registre/.env (jamais dans Git) : SECRET_KEY, MONGO_ROOT_PASSWORD,
+# MONGO_APP_PASSWORD, ADMIN_PASSWORD.
+# Le code est copié dans /srv/registre/src par deploy.ps1, puis : docker compose up -d --build
+#
+# Seul point commun avec WatchMe : son Caddy (HTTPS) joint l'app par le réseau watchme_web,
+# sous le nom registre-app. La base MongoDB du Registre est une base à part, dans son propre
+# conteneur, sur un réseau interne que WatchMe ne voit pas.
+name: registre
+
+services:
+  app:
+    build: ./src
+    image: registre:local
+    restart: unless-stopped
+    environment:
+      MONGODB_URI: mongodb://registre:${MONGO_APP_PASSWORD:?}@mongo:27017/registre?authSource=registre
+      SECRET_KEY: ${SECRET_KEY:?}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      COOKIE_SECURE: "1"
+      BEHIND_PROXY: "1"
+    depends_on:
+      mongo:
+        condition: service_healthy
+    networks:
+      web:
+        aliases: [registre-app]
+      db: {}
+    logging:
+      driver: journald
+      options:
+        tag: registre-app
+
+  mongo:
+    image: mongo:8
+    restart: unless-stopped
+    command: ["--wiredTigerCacheSizeGB", "0.25"]
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?}
+      MONGO_APP_DB: registre
+      MONGO_APP_USER: registre
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:?}
+    volumes:
+      - mongo-data:/data/db
+      - ./mongo-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks: [db]
+    # Aucun port publié : la base n'est joignable que par l'app du Registre.
+
+networks:
+  web:
+    external: true
+    name: watchme_web
+  db:
+    internal: true
+
+volumes:
+  mongo-data:
