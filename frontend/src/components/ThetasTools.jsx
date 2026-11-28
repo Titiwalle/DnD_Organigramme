@@ -157,8 +157,40 @@ export default function ThetasTools({ config, onConfigChange, showToast }) {
     }
   }
 
+  const enabled = config.enabled !== false;
+
+  async function handleToggle() {
+    try {
+      const updated = await api.setMascotEnabled(!enabled);
+      onConfigChange(updated);
+      showToast(updated.enabled ? 'Thêtas est de retour pour tout le monde.' : 'Thêtas est masqué pour tout le monde.');
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
   return (
     <div>
+      <div className="link-form-card mascot-toggle-card">
+        <div>
+          <h3 className="link-form-title" style={{ margin: 0 }}>Mascotte</h3>
+          <p className="modal-sub" style={{ margin: '4px 0 0' }}>
+            {enabled ? 'Thêtas est affiché pour tout le monde.' : 'Thêtas est masqué pour tout le monde.'}
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={enabled}
+          aria-label="Afficher la mascotte"
+          className={`toggle-switch ${enabled ? 'on' : ''}`}
+          onClick={handleToggle}
+        >
+          <span className="toggle-knob" />
+          <span className="toggle-text">{enabled ? 'ON' : 'OFF'}</span>
+        </button>
+      </div>
+
       <p className="modal-sub" style={{ marginBottom: 16 }}>
         Personnalise ce que la mascotte affiche pour <b>tout le monde</b>, dans trois situations.
         L'image ou le texte apparaît juste au-dessus de Thêtas, centré, sans bouger avec ses

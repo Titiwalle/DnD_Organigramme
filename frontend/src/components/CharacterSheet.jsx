@@ -86,7 +86,7 @@ export default function CharacterSheet({ character, readOnly, onSave }) {
   if (sheet.incantation) {
     keyStats.push(
       { label: `DD des sorts (${sheet.incantation})`, value: calc.spellDC ?? '—' },
-      { label: 'Attaque de sort', value: signed(calc.spellAttack), roll: ['Attaque de sort', calc.spellAttack] }
+      { label: 'Attaque de sort', value: signed(calc.spellAttack) }
     );
   }
 
@@ -131,12 +131,8 @@ export default function CharacterSheet({ character, readOnly, onSave }) {
         )}
         <span className="dice-hint">
           {d20
-            ? d20 === 20
-              ? '20 naturel ! Tous les totaux sont affichés.'
-              : d20 === 1
-              ? '1 naturel… Tous les totaux sont affichés.'
-              : 'Tous les totaux sont affichés.'
-            : 'Tape le résultat de ton dé pour voir tous les totaux, ou clique sur un jet pour lancer un d20.'}
+            ? 'Tous les totaux sont affichés.'
+            :'Tape le résultat de ton dé pour voir tous les totaux, ou clique sur un jet pour lancer un d20.'}
         </span>
       </div>
 
@@ -147,8 +143,6 @@ export default function CharacterSheet({ character, readOnly, onSave }) {
             🎲 {lastRoll.die} {lastRoll.bonus >= 0 ? '+' : '−'} {Math.abs(lastRoll.bonus)} =
           </span>
           <span className="roll-total">{lastRoll.total}</span>
-          {lastRoll.die === 20 && <span className="roll-tag">20 naturel !</span>}
-          {lastRoll.die === 1 && <span className="roll-tag">1 naturel…</span>}
           <button className="roll-close" onClick={() => setLastRoll(null)} aria-label="Fermer">
             ✕
           </button>

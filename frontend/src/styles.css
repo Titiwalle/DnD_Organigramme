@@ -136,7 +136,9 @@ input, select, textarea { font-family: var(--font-body); }
 .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; }
 
 /* ---------- Detail panel ---------- */
-.detail-panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); max-width: 980px; width: 100%; max-height: 92vh; overflow-y: auto; padding: 0; }
+.detail-panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); max-width: 980px; width: 100%; max-height: 92vh; display: flex; flex-direction: column; padding: 0; }
+/* Seul le corps défile : le panneau ne coupe pas la photo de profil agrandie au survol. */
+.detail-head, .detail-tabs, .detail-footer { flex-shrink: 0; }
 .detail-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: 26px 30px; border-bottom: 1px solid var(--border-soft); }
 .detail-head-left { display: flex; gap: 18px; align-items: center; }
 .detail-name { font-family: var(--font-display); font-size: 28px; margin: 0 0 6px; }
@@ -144,7 +146,7 @@ input, select, textarea { font-family: var(--font-body); }
 .close-btn { background: none; border: 1px solid var(--border); color: var(--text-muted); width: 32px; height: 32px; border-radius: 50%; font-size: 16px; line-height: 1; flex-shrink: 0; }
 .close-btn:hover { color: var(--text); border-color: var(--text-dim); }
 
-.detail-body { padding: 26px 30px; display: grid; grid-template-columns: 230px 1fr; gap: 32px; }
+.detail-body { padding: 26px 30px; display: grid; grid-template-columns: 230px 1fr; gap: 32px; overflow-y: auto; min-height: 0; align-content: start; }
 @media (max-width: 680px) { .detail-body { grid-template-columns: 1fr; } }
 
 .info-line { margin-bottom: 16px; }
@@ -359,7 +361,6 @@ input, select, textarea { font-family: var(--font-body); }
 .roll-total { font-family: var(--font-display); font-size: 26px; color: var(--gold-bright); line-height: 1; }
 .roll-result.crit .roll-total { color: var(--teal-bright); }
 .roll-result.fumble .roll-total { color: var(--burgundy-bright); }
-.roll-tag { font-family: var(--font-mono); font-size: 11px; color: var(--text); }
 .roll-close { margin-left: auto; background: none; border: none; color: var(--text-dim); font-size: 13px; }
 @keyframes roll-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 
@@ -405,3 +406,12 @@ button.check-row:not(:disabled):hover { background: var(--surface); color: var(-
 .check-row.edit { cursor: pointer; }
 .check-row.edit input[type=checkbox] { width: 14px; margin: 0; accent-color: var(--gold); }
 label.check-row.edit:hover { background: var(--surface); }
+
+/* ---------- Interrupteur ON/OFF de la mascotte ---------- */
+.mascot-toggle-card { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
+.toggle-switch { position: relative; width: 74px; height: 32px; flex-shrink: 0; border-radius: 16px; border: 1px solid var(--border); background: var(--bg); padding: 0; transition: background .2s, border-color .2s; }
+.toggle-switch.on { background: rgba(201,162,39,.18); border-color: var(--gold); }
+.toggle-knob { position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: var(--text-dim); transition: left .2s, background .2s; }
+.toggle-switch.on .toggle-knob { left: 45px; background: var(--gold-bright); }
+.toggle-text { position: absolute; top: 50%; transform: translateY(-50%); right: 10px; font-family: var(--font-mono); font-size: 11px; font-weight: 600; letter-spacing: .06em; color: var(--text-dim); }
+.toggle-switch.on .toggle-text { right: auto; left: 11px; color: var(--gold-bright); }

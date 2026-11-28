@@ -374,7 +374,7 @@ export default function App() {
   return (
     <>
       {content}
-      <Mascot config={mascotConfig} />
+      {mascotConfig.enabled !== false && <Mascot config={mascotConfig} />}
     </>
   );
 }

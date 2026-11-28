@@ -1121,6 +1121,18 @@ def update_mascot_config():
     return jsonify(config)
 
 
+@app.put("/api/mascot-config/enabled")
+@login_required
+@thetas_required
+def set_mascot_enabled():
+    """Affiche ou masque la mascotte pour tout le monde."""
+    body = request.get_json(force=True, silent=True) or {}
+    config = load_mascot_config()
+    config["enabled"] = bool(body.get("enabled"))
+    save_mascot_config(config)
+    return jsonify(config)
+
+
 @app.delete("/api/mascot-config/<state>")
 @login_required
 @thetas_required

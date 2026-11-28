@@ -66,6 +66,8 @@ export const api = {
   setMascotState: (state, type, value, color, size, duration) =>
     request('/mascot-config', { method: 'PUT', body: JSON.stringify({ state, type, value, color, size, duration }) }),
   resetMascotState: (state) => request(`/mascot-config/${state}`, { method: 'DELETE' }),
+  setMascotEnabled: (enabled) =>
+    request('/mascot-config/enabled', { method: 'PUT', body: JSON.stringify({ enabled }) }),
 
   createCharacter: (data) =>
     request('/characters', { method: 'POST', body: JSON.stringify(data) }),
