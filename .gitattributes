@@ -1,0 +1,5 @@
+# Fichiers exécutés sous Linux (VPS / Docker) : toujours en fins de ligne LF
+*.sh text eol=lf
+Dockerfile text eol=lf
+deploy/** text eol=lf
+backend/*.py text eol=lf
