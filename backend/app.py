@@ -1022,6 +1022,61 @@ def delete_testimony(char_id):
     return jsonify(character)
 
 
+# ---------- Feuille de personnage (caractéristiques D&D 5e) ----------
+ABILITIES = ("FOR", "DEX", "CON", "INT", "SAG", "CHA")
+SKILLS = (
+    "athletisme", "acrobaties", "discretion", "escamotage", "arcanes", "histoire",
+    "investigation", "nature", "religion", "dressage", "medecine", "perception",
+    "perspicacite", "survie", "intimidation", "persuasion", "representation", "tromperie",
+)
+
+
+def _int_in(value, lo, hi):
+    """Entier borné, ou None si vide / invalide."""
+    if value in (None, ""):
+        return None
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        return None
+    return max(lo, min(hi, n))
+
+
+def clean_sheet(raw):
+    """Ne garde que les champs connus, aux bonnes bornes (rien d'autre n'est enregistré)."""
+    raw = raw if isinstance(raw, dict) else {}
+    scores = raw.get("scores") if isinstance(raw.get("scores"), dict) else {}
+    saves = raw.get("saves") if isinstance(raw.get("saves"), dict) else {}
+    skills = raw.get("skills") if isinstance(raw.get("skills"), dict) else {}
+    casting = raw.get("incantation")
+    return {
+        "sousClasse": str(raw.get("sousClasse") or "").strip()[:80],
+        "espece": str(raw.get("espece") or "").strip()[:80],
+        "niveau": _int_in(raw.get("niveau"), 1, 20),
+        "scores": {a: _int_in(scores.get(a), 1, 30) for a in ABILITIES},
+        "saves": {a: _int_in(saves.get(a), 0, 1) or 0 for a in ABILITIES},
+        # 0 = rien, 1 = maîtrise, 2 = expertise (bonus de maîtrise doublé)
+        "skills": {s: _int_in(skills.get(s), 0, 2) or 0 for s in SKILLS},
+        "ca": _int_in(raw.get("ca"), 0, 40),
+        "pvMax": _int_in(raw.get("pvMax"), 0, 999),
+        "incantation": casting if casting in ABILITIES[3:] else "",
+    }
+
+
+@app.put("/api/characters/<char_id>/sheet")
+@login_required
+@write_access_required
+def update_sheet(char_id):
+    body = request.get_json(force=True, silent=True) or {}
+    character = strip_id(find_character(char_id))
+    if not character or not can_view_character(character, session.get("username")):
+        abort(404)
+    character["sheet"] = clean_sheet(body)
+    character["updatedAt"] = now_ms()
+    save_character(character)
+    return jsonify(character)
+
+
 @app.get("/api/mascot-config")
 @login_required
 def get_mascot_config():

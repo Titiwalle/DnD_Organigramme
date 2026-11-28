@@ -71,6 +71,8 @@ export const api = {
     request('/characters', { method: 'POST', body: JSON.stringify(data) }),
   updateCharacter: (id, data) =>
     request(`/characters/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  updateSheet: (id, sheet) =>
+    request(`/characters/${id}/sheet`, { method: 'PUT', body: JSON.stringify(sheet) }),
   deleteCharacter: (id) =>
     request(`/characters/${id}`, { method: 'DELETE' }),
   saveTestimony: (id, text) =>

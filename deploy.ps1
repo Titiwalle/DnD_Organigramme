@@ -8,7 +8,9 @@ Set-Location $PSScriptRoot
 
 $archive = Join-Path $env:TEMP "registre-src.tgz"
 $list = Join-Path $env:TEMP "registre-files.txt"
-git ls-files -co --exclude-standard | Set-Content -Encoding ASCII $list
+# (fichiers supprimés mais pas encore commités exclus : tar échouerait dessus)
+git ls-files -co --exclude-standard | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } |
+  Set-Content -Encoding ASCII $list
 tar -czf $archive -T $list
 if ($LASTEXITCODE -ne 0) { throw "Création de l'archive impossible." }
 Remove-Item $list
@@ -40,6 +42,7 @@ EOS
 rm -f /tmp/registre-src.tgz
 '@
 $OutputEncoding = New-Object System.Text.UTF8Encoding $false  # pas de BOM envoyé à bash
-$remote -replace "`r", "" | ssh $SshHost "bash -s"
+# Windows PowerShell peut préfixer l'entrée d'un BOM : sed le retire avant bash.
+$remote -replace "`r", "" | ssh $SshHost "sed '1s/^\xEF\xBB\xBF//' | bash -s"
 if ($LASTEXITCODE -ne 0) { throw "Le déploiement a échoué." }
 Write-Host "Registre déployé : https://dnd.watch.jp.net" -ForegroundColor Green

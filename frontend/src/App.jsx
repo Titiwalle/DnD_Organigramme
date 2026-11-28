@@ -119,6 +119,17 @@ export default function App() {
     }
   }
 
+  async function handleUpdateSheet(id, sheet) {
+    try {
+      const updated = await api.updateSheet(id, sheet);
+      setCharacters((prev) => prev.map((c) => (c.id === id ? updated : c)));
+      return true;
+    } catch (e) {
+      showToast(e.message);
+      return false;
+    }
+  }
+
   async function handleDeleteCharacter(id) {
     try {
       await api.deleteCharacter(id);
@@ -338,6 +349,7 @@ export default function App() {
           readOnly={user.role === 'lecteur'}
           onClose={() => setDetailId(null)}
           onUpdate={handleUpdateGeneral}
+          onUpdateSheet={handleUpdateSheet}
           onDelete={(id) =>
             setConfirm({
               message: `Supprimer définitivement la fiche de ${detailChar.name} ?`,

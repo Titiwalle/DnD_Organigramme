@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { ClassIcon } from '../icons.jsx';
+import { hasSheet, normalizeSheet } from '../dnd.js';
 import CharacterForm from './CharacterForm.jsx';
+import CharacterSheet from './CharacterSheet.jsx';
 
 function classLabel(c) {
   return c.classe === 'Autre' && c.classeCustom ? c.classeCustom : c.classe;
@@ -21,6 +23,7 @@ export default function CharacterDetail({
   pseudo,
   onClose,
   onUpdate,
+  onUpdateSheet,
   onDelete,
   onSaveTestimony,
   onDeleteTestimony,
@@ -33,7 +36,18 @@ export default function CharacterDetail({
   const [editingGeneral, setEditingGeneral] = useState(false);
   const [editingTestimony, setEditingTestimony] = useState(false);
   const [testimonyText, setTestimonyText] = useState('');
+  const [tab, setTab] = useState('recit');
   const roleColor = roleColorFor(roles, character.role);
+  const sheet = normalizeSheet(character.sheet);
+  const filled = hasSheet(character.sheet);
+  // « Artificier (Alchimiste) · Modron · Niveau 5 »
+  const subtitle = [
+    sheet.sousClasse ? `${classLabel(character)} (${sheet.sousClasse})` : classLabel(character),
+    sheet.espece,
+    sheet.niveau ? `Niveau ${sheet.niveau}` : ''
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   const temoignages = character.temoignages || [];
   const mine = temoignages.find((t) => t.author === pseudo);
@@ -64,7 +78,10 @@ export default function CharacterDetail({
             </div>
             <div>
               <p className="detail-name">{character.name}</p>
+              <p className="detail-subtitle">{subtitle}</p>
               <div className="detail-tags">
+                {filled && sheet.ca != null && <span className="stat-chip" title="Classe d'armure">🛡 CA {sheet.ca}</span>}
+                {filled && sheet.pvMax != null && <span className="stat-chip" title="Points de vie max">♥ PV {sheet.pvMax}</span>}
                 <span className="badge" style={{ borderColor: roleColor, color: roleColor }}>
                   {character.role}
                 </span>
@@ -81,8 +98,21 @@ export default function CharacterDetail({
           </button>
         </div>
 
-        <div className="detail-body">
-          {editingGeneral ? (
+        {!editingGeneral && (
+          <div className="detail-tabs" role="tablist">
+            <button role="tab" aria-selected={tab === 'recit'} className={tab === 'recit' ? 'active' : ''} onClick={() => setTab('recit')}>
+              Récit
+            </button>
+            <button role="tab" aria-selected={tab === 'stats'} className={tab === 'stats' ? 'active' : ''} onClick={() => setTab('stats')}>
+              Caractéristiques{!filled && <span className="tab-dot" title="À remplir">•</span>}
+            </button>
+          </div>
+        )}
+
+        <div className={`detail-body ${tab === 'stats' && !editingGeneral ? 'single' : ''}`}>
+          {!editingGeneral && tab === 'stats' ? (
+            <CharacterSheet character={character} readOnly={readOnly} onSave={onUpdateSheet} />
+          ) : editingGeneral ? (
             <div style={{ gridColumn: '1 / -1' }}>
               <CharacterForm
                 initialData={character}
