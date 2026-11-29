@@ -123,6 +123,7 @@ function SceneContent({ scene, charactersById, scale, editor, drawing, viewer })
         bounds={bounds}
         viewer={!!viewer}
         editing={!!editor?.fogEditing}
+        brush={editor?.fogBrush}
         onPaint={editor?.onFogPaint}
         onPaintEnd={editor?.onFogPaintEnd}
       />
@@ -278,6 +279,7 @@ function SceneEditor({ sceneId, characters, enemies, charactersById, isActive, l
   const [pickKind, setPickKind] = useState('character');
   const [newTokenSize, setNewTokenSize] = useState(90);
   const [fogEditing, setFogEditing] = useState(false);
+  const [fogBrush, setFogBrush] = useState(1);
   const sceneRef = useRef(null);
   const timerRef = useRef(null);
   const chainRef = useRef(Promise.resolve());
@@ -652,6 +654,7 @@ function SceneEditor({ sceneId, characters, enemies, charactersById, isActive, l
     imagesEditable: !locked && !fogEditing,
     tokensEditable: locked && !fogEditing,
     fogEditing,
+    fogBrush,
     onFogPaint: setFog,
     onFogPaintEnd: scheduleSave,
     onImagePointerDown(e, im) {
@@ -915,6 +918,13 @@ function SceneEditor({ sceneId, characters, enemies, charactersById, isActive, l
         </button>
         {fogEditing && (
           <>
+            <label className="game-field" title="Taille du pinceau, en cases">
+              Pinceau
+              <input type="range" min="1" max="10" step="1" value={fogBrush} onChange={(e) => setFogBrush(Number(e.target.value))} />
+              <span className="game-field-value">
+                {fogBrush}×{fogBrush}
+              </span>
+            </label>
             <button type="button" className="btn btn-ghost btn-sm" onClick={coverAllFog}>
               Tout couvrir
             </button>
@@ -948,7 +958,7 @@ function SceneEditor({ sceneId, characters, enemies, charactersById, isActive, l
 
       <p className="game-hint">
         {fogEditing
-          ? 'Brouillard : clic gauche (glisser) pour ajouter des cases noires, clic droit pour en retirer, molette enfoncée pour déplacer la carte. Les joueurs ne voient pas les personnages sous le brouillard.'
+          ? 'Brouillard : clic gauche (glisser) pour ajouter des cases noires, clic droit pour en retirer, Ctrl + clic gauche (ou molette enfoncée) pour déplacer la carte. Les joueurs ne voient pas les personnages sous le brouillard.'
           : locked
           ? 'Glisse les pions pour les placer. Ctrl+clic pour en sélectionner plusieurs, Ctrl+C / Ctrl+V pour les dupliquer, Suppr pour les retirer. Molette pour zoomer, glisse le fond pour te déplacer.'
           : 'Glisse une image pour la déplacer, tire le coin doré pour la redimensionner. Verrouille la scène quand le décor est prêt.'}

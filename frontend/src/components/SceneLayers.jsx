@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 
 export const DEFAULT_CELL = 70;
 
@@ -49,8 +49,15 @@ export function GridLayer({ grid, bounds, scale }) {
   );
 }
 
-function cellKey(x, y, size) {
-  return `${Math.floor(x / size)},${Math.floor(y / size)}`;
+/** Cases couvertes par un pinceau de `brush` × `brush` cases centré sur le point (x, y). */
+function brushCells(x, y, size, brush) {
+  const n = Math.max(1, brush || 1);
+  const start = -Math.floor((n - 1) / 2);
+  const ci = Math.floor(x / size);
+  const cj = Math.floor(y / size);
+  const keys = [];
+  for (let di = start; di < start + n; di++) for (let dj = start; dj < start + n; dj++) keys.push(`${ci + di},${cj + dj}`);
+  return keys;
 }
 
 /**
@@ -59,9 +66,10 @@ function cellKey(x, y, size) {
  * - MJ : semi-transparent, pour continuer à voir la carte ;
  * - édition : clic gauche ajoute, clic droit retire (molette enfoncée pour se déplacer).
  */
-export function FogLayer({ fog, cellSize, bounds, viewer, editing, onPaint, onPaintEnd }) {
+export function FogLayer({ fog, cellSize, bounds, viewer, editing, brush = 1, onPaint, onPaintEnd }) {
   const svgRef = useRef(null);
   const paint = useRef(null);
+  const [hover, setHover] = useState(null);
   const cells = (fog && fog.cells) || [];
   const size = cellSize || DEFAULT_CELL;
   if (!cells.length && !editing) return null;
@@ -80,13 +88,14 @@ export function FogLayer({ fog, cellSize, bounds, viewer, editing, onPaint, onPa
       const t = steps ? i / steps : 1;
       const x = st.last ? st.last.x + (p.x - st.last.x) * t : p.x;
       const y = st.last ? st.last.y + (p.y - st.last.y) * t : p.y;
-      const key = cellKey(x, y, size);
-      if (st.add && !st.set.has(key)) {
-        st.set.add(key);
-        changed = true;
-      } else if (!st.add && st.set.has(key)) {
-        st.set.delete(key);
-        changed = true;
+      for (const key of brushCells(x, y, size, brush)) {
+        if (st.add && !st.set.has(key)) {
+          st.set.add(key);
+          changed = true;
+        } else if (!st.add && st.set.has(key)) {
+          st.set.delete(key);
+          changed = true;
+        }
       }
     }
     st.last = p;
@@ -95,7 +104,9 @@ export function FogLayer({ fog, cellSize, bounds, viewer, editing, onPaint, onPa
 
   function handleDown(e) {
     if (!editing) return;
-    if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return; // molette : déplacer la carte
+    // Molette enfoncée ou Ctrl + clic gauche : on laisse passer pour déplacer la carte.
+    if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
+    if (e.ctrlKey || e.metaKey) return;
     e.stopPropagation();
     e.preventDefault();
     try {
@@ -108,7 +119,9 @@ export function FogLayer({ fog, cellSize, bounds, viewer, editing, onPaint, onPa
   }
 
   function handleMove(e) {
-    if (paint.current) apply(toScene(e));
+    const p = toScene(e);
+    if (editing) setHover(e.ctrlKey || e.metaKey ? null : p);
+    if (paint.current) apply(p);
   }
 
   function handleUp() {
@@ -136,11 +149,28 @@ export function FogLayer({ fog, cellSize, bounds, viewer, editing, onPaint, onPa
       onPointerMove={handleMove}
       onPointerUp={handleUp}
       onPointerCancel={handleUp}
+      onPointerLeave={() => setHover(null)}
       onContextMenu={(e) => e.preventDefault()}
     >
       {editing && <rect x={bounds.x} y={bounds.y} width={bounds.w} height={bounds.h} fill="transparent" />}
       <path d={d} fill="#000" opacity={viewer ? 0.86 : 0.55} />
       {!viewer && <path d={d} fill="none" stroke="#9aa4b5" strokeOpacity="0.35" strokeWidth={Math.max(1, size / 60)} strokeDasharray={`${size / 8} ${size / 8}`} />}
+      {editing && hover && (() => {
+        const n = Math.max(1, brush || 1);
+        const start = -Math.floor((n - 1) / 2);
+        return (
+          <rect
+            className="fog-brush"
+            x={(Math.floor(hover.x / size) + start) * size}
+            y={(Math.floor(hover.y / size) + start) * size}
+            width={n * size}
+            height={n * size}
+            fill="none"
+            stroke="#e6c458"
+            strokeWidth={Math.max(2, size / 25)}
+          />
+        );
+      })()}
     </svg>
   );
 }
