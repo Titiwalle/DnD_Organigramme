@@ -3,7 +3,8 @@
 Collections :
 - scenes      : une scène par document (images placées, pions, verrou) ;
 - game_images : les fichiers image importés (binaire), servis par /api/game/images/<id> ;
-- settings    : la clé « game » garde la scène affichée aux joueurs.
+- settings    : la clé « game » garde la scène affichée aux joueurs ;
+- enemies     : les ennemis du Maître MJ (hors registre et hors liens), posables en pions.
 
 Droits : seul un compte marqué « Maître MJ » (champ mj du compte) crée, modifie, affiche
 les scènes. Les autres comptes ne lisent que la scène affichée (et seulement les pions des
@@ -120,14 +121,23 @@ def clean_images(raw, width, height, allowed_ids):
     return images
 
 
-def clean_tokens(raw, width, height, character_ids):
+def clean_tokens(raw, width, height, character_ids, enemy_ids=frozenset()):
+    """Un pion pointe vers une fiche du registre, ou vers un ennemi (kind « enemy »)."""
     tokens = []
     for item in (raw or [])[:MAX_TOKENS]:
-        if not isinstance(item, dict) or item.get("characterId") not in character_ids:
+        if not isinstance(item, dict):
+            continue
+        ref = item.get("characterId")
+        if ref in enemy_ids:
+            kind = "enemy"
+        elif ref in character_ids:
+            kind = "character"
+        else:
             continue
         tokens.append({
             "id": _id(item.get("id")),
-            "characterId": item["characterId"],
+            "characterId": ref,
+            "kind": kind,
             "x": _num(item.get("x"), -2 * width, 6 * width, width / 2),
             "y": _num(item.get("y"), -2 * height, 6 * height, height / 2),
             "size": _num(item.get("size"), TOKEN_MIN, TOKEN_MAX, 90),
@@ -282,7 +292,8 @@ def update_scene(scene_id):
 
     if "tokens" in body:
         character_ids = {c["_id"] for c in db().characters.find({}, {"_id": 1})}
-        changes["tokens"] = clean_tokens(body.get("tokens"), width, height, character_ids)
+        enemy_ids = {e["_id"] for e in db().enemies.find({}, {"_id": 1})}
+        changes["tokens"] = clean_tokens(body.get("tokens"), width, height, character_ids, enemy_ids)
 
     # Ordre de passage (cartes sous la scène), tour en cours et round.
     token_ids = [t["id"] for t in changes.get("tokens", scene.get("tokens", []))]
@@ -407,7 +418,7 @@ def get_active():
         c["_id"]
         for c in db().characters.find({}, {"notRelease": 1, "createdBy": 1})
         if core.can_view_character(c, username)
-    }
+    } | {e["_id"] for e in db().enemies.find({}, {"_id": 1})}
     doc = public_scene(scene)
     # Les joueurs ne reçoivent ni les calques cachés par le MJ ni les fiches qu'ils ne peuvent pas voir.
     doc["images"] = [i for i in doc.get("images", []) if not i.get("hidden")]
@@ -417,6 +428,12 @@ def get_active():
         if t["characterId"] in visible and not t.get("hidden") and not fogged(t, fog)
     ]
     shown = {t["id"] for t in doc["tokens"]}
+    # Les joueurs n'ont pas accès à la liste des ennemis : on joint juste le nom et le portrait.
+    enemy_refs = {t["characterId"] for t in doc["tokens"] if t.get("kind") == "enemy"}
+    doc["enemies"] = {
+        e["_id"]: {"id": e["_id"], "name": e.get("name", ""), "avatar": e.get("avatar", ""), "kind": "enemy"}
+        for e in db().enemies.find({"_id": {"$in": list(enemy_refs)}}, {"name": 1, "avatar": 1})
+    }
     doc["initiative"] = [i for i in doc.get("initiative", []) if i in shown]
     doc["hp"] = {k: v for k, v in (doc.get("hp") or {}).items() if k in shown}
     doc["strokes"] = doc.get("strokes") or []
@@ -551,3 +568,100 @@ def remove_character_tokens(char_id):
         {"tokens.characterId": char_id},
         {"$pull": {"tokens": {"characterId": char_id}}, "$set": {"updatedAt": now_ms()}},
     )
+
+
+# ---------------------------------------------------------------- ennemis (Maître MJ)
+
+ENEMY_TEXT_LIMITS = {"name": 80, "classe": 60, "fonction": 120, "description": 6000}
+MAX_ENEMIES = 500
+
+
+def public_enemy(e):
+    doc = dict(e)
+    doc["id"] = doc.pop("_id")
+    return doc
+
+
+def clean_enemy_fields(body):
+    fields = {k: str(body.get(k) or "").strip()[:n] for k, n in ENEMY_TEXT_LIMITS.items() if k in body}
+    if "avatar" in body:
+        avatar = body.get("avatar") or ""
+        if not isinstance(avatar, str) or len(avatar) > core.MAX_AVATAR_LENGTH:
+            return fields, "Image trop lourde, réessaie avec une image plus légère."
+        if avatar and not avatar.startswith("data:image/"):
+            return fields, "Image invalide."
+        fields["avatar"] = avatar
+    return fields, None
+
+
+def find_enemy(enemy_id):
+    enemy = db().enemies.find_one({"_id": enemy_id})
+    if not enemy:
+        abort(404)
+    return enemy
+
+
+@bp.get("/enemies")
+@core.login_required
+@mj_required
+def list_enemies():
+    return jsonify([public_enemy(e) for e in db().enemies.find().sort("name", 1)])
+
+
+@bp.post("/enemies")
+@core.login_required
+@mj_required
+def create_enemy():
+    fields, error = clean_enemy_fields(request.get_json(force=True, silent=True) or {})
+    if error:
+        return jsonify({"error": error}), 400
+    if not fields.get("name"):
+        return jsonify({"error": "Donne un nom à l'ennemi."}), 400
+    if db().enemies.count_documents({}) >= MAX_ENEMIES:
+        return jsonify({"error": "Trop d'ennemis : supprimes-en d'abord."}), 409
+    enemy = {
+        "_id": uuid.uuid4().hex[:12],
+        "name": "", "classe": "", "fonction": "", "description": "", "avatar": "",
+        **fields,
+        "sheet": None,
+        "createdBy": session["username"],
+        "createdAt": now_ms(),
+        "updatedAt": now_ms(),
+    }
+    db().enemies.insert_one(enemy)
+    return jsonify(public_enemy(enemy)), 201
+
+
+@bp.put("/enemies/<enemy_id>")
+@core.login_required
+@mj_required
+def update_enemy(enemy_id):
+    find_enemy(enemy_id)
+    fields, error = clean_enemy_fields(request.get_json(force=True, silent=True) or {})
+    if error:
+        return jsonify({"error": error}), 400
+    if "name" in fields and not fields["name"]:
+        return jsonify({"error": "Donne un nom à l'ennemi."}), 400
+    fields["updatedAt"] = now_ms()
+    db().enemies.update_one({"_id": enemy_id}, {"$set": fields})
+    return jsonify(public_enemy(find_enemy(enemy_id)))
+
+
+@bp.put("/enemies/<enemy_id>/sheet")
+@core.login_required
+@mj_required
+def update_enemy_sheet(enemy_id):
+    find_enemy(enemy_id)
+    sheet = core.clean_sheet(request.get_json(force=True, silent=True) or {})
+    db().enemies.update_one({"_id": enemy_id}, {"$set": {"sheet": sheet, "updatedAt": now_ms()}})
+    return jsonify(public_enemy(find_enemy(enemy_id)))
+
+
+@bp.delete("/enemies/<enemy_id>")
+@core.login_required
+@mj_required
+def delete_enemy(enemy_id):
+    find_enemy(enemy_id)
+    db().enemies.delete_one({"_id": enemy_id})
+    remove_character_tokens(enemy_id)
+    return "", 204

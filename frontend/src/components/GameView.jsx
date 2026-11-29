@@ -205,6 +205,8 @@ function PlayerView({ user, charactersById, showToast }) {
     sendHp(scene.id, tokenId, hp);
   }
 
+  const actorsById = useMemo(() => ({ ...charactersById, ...((scene && scene.enemies) || {}) }), [charactersById, scene]);
+
   if (scene === undefined) return <p className="game-empty">Chargement…</p>;
   if (!scene) {
     return (
@@ -248,7 +250,7 @@ function PlayerView({ user, charactersById, showToast }) {
           <SceneContent
             scene={scene}
             viewer
-            charactersById={charactersById}
+            charactersById={actorsById}
             scale={scale}
             drawing={drawMode ? { color: user.color || '#e6c458', onStroke: handleStroke } : null}
           />
@@ -256,7 +258,7 @@ function PlayerView({ user, charactersById, showToast }) {
       </SceneViewport>
       <InitiativeTracker
         scene={scene}
-        charactersById={charactersById}
+        charactersById={actorsById}
         readOnly
         currentId={scene.turnId}
         canEditHp={(t) => !!user.characterId && t.characterId === user.characterId}
@@ -268,11 +270,12 @@ function PlayerView({ user, charactersById, showToast }) {
 
 // ---------------------------------------------------------------- éditeur du Maître MJ
 
-function SceneEditor({ sceneId, characters, charactersById, isActive, layersSlot, onSaved, onSetActive, onDelete, showToast }) {
+function SceneEditor({ sceneId, characters, enemies, charactersById, isActive, layersSlot, initiativeSlot, onSaved, onSetActive, onDelete, showToast }) {
   const [scene, setScene] = useState(null);
   const [selection, setSelection] = useState([]);
   const [uploading, setUploading] = useState(0);
   const [pickId, setPickId] = useState('');
+  const [pickKind, setPickKind] = useState('character');
   const [newTokenSize, setNewTokenSize] = useState(90);
   const [fogEditing, setFogEditing] = useState(false);
   const sceneRef = useRef(null);
@@ -472,9 +475,10 @@ function SceneEditor({ sceneId, characters, charactersById, isActive, layersSlot
 
   function addToken() {
     if (!pickId) {
-      showToast('Choisis un personnage.');
+      showToast(pickKind === 'enemy' ? 'Choisis un ennemi.' : 'Choisis un personnage.');
       return;
     }
+    const isEnemy = pickKind === 'enemy';
     const s = sceneRef.current;
     const c = viewRef.current ? viewRef.current.center() : { x: s.width / 2, y: s.height / 2 };
     const p = clampToBounds(sceneBounds(s), c.x, c.y);
@@ -485,7 +489,8 @@ function SceneEditor({ sceneId, characters, charactersById, isActive, layersSlot
       y: p.y,
       size: newTokenSize,
       hidden: false,
-      faction: 'ally'
+      kind: isEnemy ? 'enemy' : 'character',
+      faction: isEnemy ? 'enemy' : 'ally'
     };
     update((cur) => ({ ...cur, tokens: [...cur.tokens, t] }));
     setSelection([t.id]);
@@ -812,14 +817,47 @@ function SceneEditor({ sceneId, characters, charactersById, isActive, layersSlot
         </div>
       ) : (
         <div className="game-tools">
-          <select value={pickId} onChange={(e) => setPickId(e.target.value)} aria-label="Personnage à ajouter">
-            <option value="">Choisir un personnage du registre…</option>
-            {characters.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
+          <div className="pick-switch" role="group" aria-label="Type de pion">
+            <button
+              type="button"
+              className={pickKind === 'character' ? 'active' : ''}
+              onClick={() => {
+                setPickKind('character');
+                setPickId('');
+              }}
+            >
+              Compagnons
+            </button>
+            <button
+              type="button"
+              className={`enemy ${pickKind === 'enemy' ? 'active' : ''}`}
+              onClick={() => {
+                setPickKind('enemy');
+                setPickId('');
+              }}
+            >
+              Ennemis
+            </button>
+          </div>
+          {pickKind === 'enemy' ? (
+            <select value={pickId} onChange={(e) => setPickId(e.target.value)} aria-label="Ennemi à ajouter" className="pick-enemy">
+              <option value="">{enemies.length ? 'Choisir un ennemi…' : "Aucun ennemi : crée-en dans l'onglet Ennemis"}</option>
+              {enemies.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <select value={pickId} onChange={(e) => setPickId(e.target.value)} aria-label="Personnage à ajouter">
+              <option value="">Choisir un personnage du registre…</option>
+              {characters.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          )}
           <label className="game-field">
             Taille
             <input type="range" min="20" max="600" step="5" value={newTokenSize} onChange={(e) => setNewTokenSize(Number(e.target.value))} />
@@ -828,30 +866,6 @@ function SceneEditor({ sceneId, characters, charactersById, isActive, layersSlot
           <button type="button" className="btn btn-primary btn-sm" onClick={addToken}>
             + Ajouter à la scène
           </button>
-          {selectedTokens.length > 0 && (
-            <span className="game-selection">
-              {selectedTokens.length === 1
-                ? charactersById[selectedTokens[0].characterId]?.name || 'Pion'
-                : `${selectedTokens.length} personnages`}{' '}
-              :
-              <input
-                type="range"
-                min="20"
-                max="600"
-                step="5"
-                value={selectedTokens[0].size}
-                onChange={(e) => resizeTokens(selectedTokens.map((t) => t.id), Number(e.target.value))}
-                aria-label="Taille des pions sélectionnés"
-              />
-              <span className="game-field-value">{Math.round(selectedTokens[0].size)}</span>
-              <button type="button" className="btn btn-sm" onClick={copyTokens} title="Ctrl+C puis Ctrl+V">
-                Dupliquer
-              </button>
-              <button type="button" className="btn btn-danger btn-sm" onClick={() => removeTokens(selectedTokens.map((t) => t.id))}>
-                Retirer
-              </button>
-            </span>
-          )}
         </div>
       )}
 
@@ -909,6 +923,27 @@ function SceneEditor({ sceneId, characters, charactersById, isActive, layersSlot
             </button>
           </>
         )}
+        {selectedTokens.length > 0 && (
+          <span className="game-selection game-selection-inline">
+            {selectedTokens.length === 1
+              ? charactersById[selectedTokens[0].characterId]?.name || 'Pion'
+              : `${selectedTokens.length} pions`}{' '}
+            :
+            <input
+              type="range"
+              min="20"
+              max="600"
+              step="5"
+              value={selectedTokens[0].size}
+              onChange={(e) => resizeTokens(selectedTokens.map((t) => t.id), Number(e.target.value))}
+              aria-label="Taille des pions sélectionnés"
+            />
+            <span className="game-field-value">{Math.round(selectedTokens[0].size)}</span>
+            <button type="button" className="btn btn-danger btn-sm" onClick={() => removeTokens(selectedTokens.map((t) => t.id))}>
+              Retirer
+            </button>
+          </span>
+        )}
       </div>
 
       <p className="game-hint">
@@ -936,6 +971,8 @@ function SceneEditor({ sceneId, characters, charactersById, isActive, layersSlot
         }}
       </SceneViewport>
 
+      {initiativeSlot &&
+        createPortal(
       <InitiativeTracker
         scene={scene}
         charactersById={charactersById}
@@ -947,7 +984,9 @@ function SceneEditor({ sceneId, characters, charactersById, isActive, layersSlot
         onToggleHidden={toggleTokenHidden}
         onToggleDead={toggleTokenDead}
         onSetHp={setTokenHp}
-      />
+      />,
+          initiativeSlot
+        )}
     </div>
   );
 }
@@ -1121,7 +1160,21 @@ function LayersPanel({ scene, charactersById, selection, onSelect, onRenameImage
 // L'échelle courante du canevas, lue par les glisser-déposer (hors rendu React).
 const viewScale = { current: 1 };
 
-function MjView({ characters, charactersById, showToast }) {
+function MjView({ characters, charactersById: registryById, showToast }) {
+  const [enemies, setEnemies] = useState([]);
+  const [initiativeSlot, setInitiativeSlot] = useState(null);
+  const charactersById = useMemo(
+    () => ({ ...registryById, ...Object.fromEntries(enemies.map((e) => [e.id, { ...e, kind: 'enemy' }])) }),
+    [registryById, enemies]
+  );
+
+  useEffect(() => {
+    api
+      .getEnemies()
+      .then(setEnemies)
+      .catch(() => setEnemies([]));
+  }, []);
+
   const [scenes, setScenes] = useState(null);
   const [trash, setTrash] = useState([]);
   const [showTrash, setShowTrash] = useState(false);
@@ -1274,9 +1327,11 @@ function MjView({ characters, charactersById, showToast }) {
           key={current.id}
           sceneId={current.id}
           characters={characters}
+          enemies={enemies}
           charactersById={charactersById}
           isActive={current.id === activeSceneId}
           layersSlot={layersSlot}
+          initiativeSlot={initiativeSlot}
           onSaved={handleSaved}
           onSetActive={handleSetActive}
           onDelete={() => setConfirm(current)}
@@ -1289,6 +1344,8 @@ function MjView({ characters, charactersById, showToast }) {
           </div>
         </div>
       )}
+
+      <div className="game-initiative-slot" ref={setInitiativeSlot} />
 
       {confirm && (
         <ConfirmModal

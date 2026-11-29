@@ -656,3 +656,24 @@ button.layer-faction img.round, button.layer-faction .layer-thumb-dot { width: 1
 .links-filter-chip em { font-style: normal; font-family: var(--font-mono); font-size: 10.5px; color: var(--text-dim); }
 .links-filter-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--chip); opacity: .35; }
 .links-filter-chip.on .links-filter-dot { opacity: 1; }
+
+/* ---------- Ennemis ---------- */
+.enemy-seal { display: flex; align-items: center; justify-content: center; border-color: var(--burgundy-bright) !important; color: var(--burgundy-bright); font-family: var(--font-display); font-size: 17px; }
+.enemy-seal.lg { font-size: 28px; }
+.enemy-seal img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.avatar-preview.enemy-seal span { font-size: 24px; }
+.badge-enemy { color: var(--burgundy-bright); border-color: var(--burgundy); background: rgba(143,63,63,.12); }
+.enemy-card:hover { border-color: var(--burgundy-bright); }
+.enemy-description { max-width: 760px; }
+.enemy-info { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 4px 24px; margin-bottom: 14px; }
+
+/* ---------- Jeu : choix compagnons / ennemis, ordre de passage pleine largeur ---------- */
+.pick-switch { display: inline-flex; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.pick-switch button { background: none; border: none; color: var(--text-muted); font-size: 12.5px; padding: 6px 11px; cursor: pointer; }
+.pick-switch button + button { border-left: 1px solid var(--border); }
+.pick-switch button.active { background: rgba(201,162,39,.16); color: var(--gold-bright); }
+.pick-switch button.enemy.active { background: rgba(143,63,63,.22); color: var(--burgundy-bright); }
+.game-tools select.pick-enemy { border-color: var(--burgundy); }
+.game-selection-inline { margin-left: auto; }
+.game-initiative-slot { grid-column: 1 / -1; min-width: 0; }
+.game-initiative-slot:empty { display: none; }

@@ -23,6 +23,13 @@ async function request(path, options = {}) {
 }
 
 export const api = {
+  // ---- Ennemis (Maître MJ) ----
+  getEnemies: () => request('/game/enemies'),
+  createEnemy: (data) => request('/game/enemies', { method: 'POST', body: JSON.stringify(data) }),
+  updateEnemy: (id, data) => request(`/game/enemies/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  updateEnemySheet: (id, sheet) => request(`/game/enemies/${id}/sheet`, { method: 'PUT', body: JSON.stringify(sheet) }),
+  deleteEnemy: (id) => request(`/game/enemies/${id}`, { method: 'DELETE' }),
+
   // ---- Onglet Jeu ----
   getScenes: () => request('/game/scenes'),
   createScene: (name) => request('/game/scenes', { method: 'POST', body: JSON.stringify({ name }) }),

@@ -11,6 +11,7 @@ import LinksView from './components/LinksView.jsx';
 import Mascot from './components/Mascot.jsx';
 import ConfirmModal from './components/ConfirmModal.jsx';
 import GameView from './components/GameView.jsx';
+import EnemiesView from './components/EnemiesView.jsx';
 
 export default function App() {
   const [user, setUser] = useState(null);
@@ -224,6 +225,11 @@ export default function App() {
         <button className={`tab ${view === 'jeu' ? 'active' : ''}`} onClick={() => setView('jeu')}>
           Jeu
         </button>
+        {user.mj && (
+          <button className={`tab ${view === 'ennemis' ? 'active' : ''}`} onClick={() => setView('ennemis')}>
+            Ennemis
+          </button>
+        )}
         {user.role === 'admin' && (
           <button className={`tab ${view === 'admin' ? 'active' : ''}`} onClick={() => setView('admin')}>
             Admin
@@ -314,6 +320,7 @@ export default function App() {
       )}
 
       {view === 'jeu' && <GameView user={user} characters={characters} showToast={showToast} />}
+      {view === 'ennemis' && user.mj && <EnemiesView showToast={showToast} />}
 
       {view === 'admin' && user.role === 'admin' && (
         <AdminTools
