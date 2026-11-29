@@ -10,6 +10,7 @@ import ThetasTools from './components/ThetasTools.jsx';
 import LinksView from './components/LinksView.jsx';
 import Mascot from './components/Mascot.jsx';
 import ConfirmModal from './components/ConfirmModal.jsx';
+import GameView from './components/GameView.jsx';
 
 export default function App() {
   const [user, setUser] = useState(null);
@@ -194,7 +195,19 @@ export default function App() {
           <p className="brand-sub">Chaque nom, une histoire commune.</p>
         </div>
         <div className="whoami">
-          Connectée en tant que <b>{user.username}</b>
+          Connectée en tant que{' '}
+          <b style={user.characterId && user.color ? { color: user.color } : undefined}>{user.username}</b>
+          {user.characterId && (
+            <input
+              type="color"
+              className="color-swatch-input whoami-color"
+              value={user.color || '#e6c458'}
+              onChange={(e) => setUser((u) => ({ ...u, color: e.target.value }))}
+              onBlur={(e) => api.setMyColor(e.target.value).catch((err) => showToast(err.message))}
+              title="Ta couleur (ton nom et tes dessins dans l'onglet Jeu)"
+              aria-label="Choisir ta couleur"
+            />
+          )}
           {user.role === 'admin' ? ' · admin' : user.role === 'lecteur' ? ' · lecture seule' : ''}
           {user.username.toLowerCase() === 'admin' && <button onClick={() => setShowAccountManager(true)}>gérer les comptes</button>}
           <button onClick={handleLogout}>se déconnecter</button>
@@ -207,6 +220,9 @@ export default function App() {
         </button>
         <button className={`tab ${view === 'liens' ? 'active' : ''}`} onClick={() => setView('liens')}>
           Liens
+        </button>
+        <button className={`tab ${view === 'jeu' ? 'active' : ''}`} onClick={() => setView('jeu')}>
+          Jeu
         </button>
         {user.role === 'admin' && (
           <button className={`tab ${view === 'admin' ? 'active' : ''}`} onClick={() => setView('admin')}>
@@ -297,6 +313,8 @@ export default function App() {
         />
       )}
 
+      {view === 'jeu' && <GameView user={user} characters={characters} showToast={showToast} />}
+
       {view === 'admin' && user.role === 'admin' && (
         <AdminTools
           statuts={statuts}
@@ -333,7 +351,14 @@ export default function App() {
       )}
 
       {showAccountManager && (
-        <AccountManager currentUsername={user.username} onClose={() => setShowAccountManager(false)} onToast={showToast} />
+        <AccountManager
+          currentUsername={user.username}
+          onClose={() => setShowAccountManager(false)}
+          onToast={showToast}
+          characters={characters}
+          onSelfMjChange={(mj) => setUser((u) => ({ ...u, mj }))}
+          onSelfCharacterChange={(characterId) => setUser((u) => ({ ...u, characterId }))}
+        />
       )}
 
       {confirm && <ConfirmModal message={confirm.message} onConfirm={confirm.onConfirm} onCancel={() => setConfirm(null)} />}

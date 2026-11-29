@@ -23,6 +23,26 @@ async function request(path, options = {}) {
 }
 
 export const api = {
+  // ---- Onglet Jeu ----
+  getScenes: () => request('/game/scenes'),
+  createScene: (name) => request('/game/scenes', { method: 'POST', body: JSON.stringify({ name }) }),
+  getScene: (id) => request(`/game/scenes/${id}`),
+  updateScene: (id, changes) => request(`/game/scenes/${id}`, { method: 'PUT', body: JSON.stringify(changes) }),
+  deleteScene: (id) => request(`/game/scenes/${id}`, { method: 'DELETE' }),
+  uploadSceneImage: (id, dataUrl) =>
+    request(`/game/scenes/${id}/images`, { method: 'POST', body: JSON.stringify({ dataUrl }) }),
+  setActiveScene: (sceneId) => request('/game/active', { method: 'PUT', body: JSON.stringify({ sceneId }) }),
+  setTokenHp: (sceneId, tokenId, hp) =>
+    request(`/game/scenes/${sceneId}/hp/${tokenId}`, { method: 'PUT', body: JSON.stringify({ hp }) }),
+  getSceneLive: (id, version) => request(`/game/scenes/${id}/live${version ? `?v=${encodeURIComponent(version)}` : ''}`),
+  addStroke: (points, width) => request('/game/active/strokes', { method: 'POST', body: JSON.stringify({ points, width }) }),
+  clearMyStrokes: () => request('/game/active/strokes', { method: 'DELETE' }),
+  clearAllStrokes: (sceneId) => request(`/game/scenes/${sceneId}/strokes`, { method: 'DELETE' }),
+  restoreScene: (id) => request(`/game/scenes/${id}/restore`, { method: 'POST' }),
+  purgeScene: (id) => request(`/game/scenes/${id}?definitif=1`, { method: 'DELETE' }),
+  setMyColor: (color) => request('/me/color', { method: 'PUT', body: JSON.stringify({ color }) }),
+  getActiveScene: (version) => request(`/game/active${version ? `?v=${encodeURIComponent(version)}` : ''}`),
+
   login: (username, password) =>
     request('/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
   logout: () => request('/logout', { method: 'POST' }),

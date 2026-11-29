@@ -56,3 +56,6 @@ def ensure_indexes():
     db.characters.create_index("updatedAt")
     db.relations.create_index("fromId")
     db.relations.create_index("toId")
+    db.scenes.create_index("order")
+    db.scenes.create_index("tokens.characterId")
+    db.game_images.create_index("sceneId")

@@ -419,3 +419,179 @@ label.check-row.edit:hover { background: var(--surface); }
 /* Le panneau de détail défile sans barre visible (molette, tactile et clavier marchent toujours). */
 .detail-panel, .detail-body { scrollbar-width: none; }
 .detail-panel::-webkit-scrollbar, .detail-body::-webkit-scrollbar { display: none; }
+
+/* ---------- Onglet Jeu ---------- */
+.badge-mj { color: var(--burgundy-bright); border-color: var(--burgundy); background: rgba(143,63,63,.12); margin-left: 6px; }
+.mj-check { display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); cursor: pointer; padding: 4px 8px; border: 1px solid var(--border); border-radius: var(--radius); }
+.mj-check input { accent-color: var(--teal-bright); }
+
+.game { display: flex; flex-direction: column; gap: 14px; }
+.game-mode { display: inline-flex; align-self: flex-start; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.game-mode button { background: none; border: none; color: var(--text-muted); padding: 7px 14px; font-family: var(--font-mono); font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; cursor: pointer; }
+.game-mode button.active { background: rgba(201,162,39,.12); color: var(--gold-bright); }
+.game-empty { color: var(--text-dim); font-style: italic; margin: 8px 0; }
+
+.game-mj { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 16px; align-items: start; }
+.game-scenes { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; display: flex; flex-direction: column; gap: 6px; }
+.game-scenes-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.game-scenes-head h3 { margin: 0; font-family: var(--font-display); font-size: 15px; color: var(--gold-bright); }
+.game-scene-item { text-align: left; background: none; border: 1px solid transparent; border-radius: var(--radius); padding: 8px 10px; color: var(--text); cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+.game-scene-item:hover { background: var(--surface-hover); }
+.game-scene-item.current { border-color: var(--gold); background: rgba(201,162,39,.07); }
+.game-scene-item-name { font-size: 15px; }
+.game-scene-item-meta { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-dim); }
+.game-scene-item-meta b { color: var(--teal-bright); font-weight: normal; }
+
+.game-editor { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.game-editor-bar, .game-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.game-editor-bar .spacer { flex: 1; }
+.game-scene-name { background: transparent; border: 1px solid transparent; border-bottom-color: var(--border); color: var(--gold-bright); font-family: var(--font-display); font-size: 19px; padding: 4px 6px; min-width: 0; width: 260px; }
+.game-scene-name:focus { border-color: var(--gold); outline: none; }
+.game-tools { background: var(--surface); border: 1px solid var(--border-soft); border-radius: var(--radius); padding: 8px 10px; }
+.game-tools select, .game-field input[type=number] { background: var(--bg); border: 1px solid var(--border); color: var(--text); padding: 5px 8px; border-radius: var(--radius); font-size: 13px; }
+.game-field input[type=number] { width: 84px; }
+.game-field { display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); }
+.game-field-value { font-family: var(--font-mono); font-size: 11.5px; color: var(--text); min-width: 28px; }
+.game-selection { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font-size: 13.5px; color: var(--text-muted); }
+.game-hint { margin: 0; font-size: 13px; color: var(--text-dim); font-style: italic; }
+
+.scene-viewport { position: relative; height: calc(100vh - 290px); min-height: 420px; overflow: hidden; background: #0d0c09; border: 1px solid var(--border); border-radius: var(--radius); touch-action: none; cursor: grab; user-select: none; }
+.scene-viewport:active { cursor: grabbing; }
+.scene-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; box-shadow: 0 0 0 1px rgba(201,162,39,.25), 0 10px 40px rgba(0,0,0,.6); }
+.scene-image { position: absolute; outline: 0 solid transparent; }
+.scene-image img { width: 100%; height: 100%; display: block; pointer-events: none; }
+.scene-image.editable { cursor: move; }
+.scene-image.selected { outline-style: solid; outline-color: var(--gold-bright); }
+.scene-resize { position: absolute; background: var(--gold-bright); border-radius: 2px; cursor: nwse-resize; }
+.scene-token { position: absolute; display: flex; flex-direction: column; align-items: center; }
+.scene-token.editable { cursor: grab; }
+.scene-token-disc { width: 100%; height: 100%; flex-shrink: 0; border-radius: 50%; border: solid var(--gold); background: var(--surface); overflow: hidden; display: flex; align-items: center; justify-content: center; color: var(--gold-bright); font-family: var(--font-display); box-shadow: 0 3px 10px rgba(0,0,0,.6); }
+.scene-token-disc img { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.scene-token.faction-ally .scene-token-disc { border-color: #5bb55b; }
+.scene-token.faction-enemy .scene-token-disc { border-color: #d64545; }
+.scene-token.faction-npc .scene-token-disc { border-color: #4a8fe0; }
+.scene-token.selected .scene-token-disc { box-shadow: 0 0 0 4px rgba(230,196,88,.85), 0 3px 10px rgba(0,0,0,.6); }
+.scene-token-name { margin-top: 3px; white-space: nowrap; color: var(--text); background: rgba(13,12,9,.75); padding: 0 .4em; border-radius: 3px; line-height: 1.35; pointer-events: none; }
+.scene-zoom { position: absolute; right: 10px; bottom: 10px; display: flex; align-items: center; gap: 4px; background: rgba(21,19,15,.9); border: 1px solid var(--border); border-radius: var(--radius); padding: 4px; cursor: default; }
+.scene-zoom button { background: none; border: 1px solid var(--border); color: var(--text); width: 28px; height: 28px; border-radius: var(--radius); cursor: pointer; font-size: 15px; line-height: 1; }
+.scene-zoom button:hover { border-color: var(--gold); color: var(--gold-bright); }
+.scene-zoom span { font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); min-width: 40px; text-align: center; }
+.game-player { display: flex; flex-direction: column; gap: 8px; }
+.game-player-title { font-family: var(--font-display); color: var(--gold-bright); font-size: 19px; }
+.game-player .scene-viewport { height: calc(100vh - 230px); }
+
+@media (max-width: 760px) {
+  .game-mj { grid-template-columns: 1fr; }
+  .game-selection { margin-left: 0; }
+  .scene-viewport { height: 65vh; min-height: 320px; }
+}
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+
+/* Calques de la scène (panneau MJ) */
+.game-scene-entry { display: flex; flex-direction: column; }
+.game-layers { margin: 4px 0 6px 10px; padding-left: 8px; border-left: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+.layer-group-head { display: flex; align-items: center; justify-content: space-between; font-family: var(--font-mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); padding: 2px 0; }
+.layer-group-head em { font-style: normal; color: var(--text-dim); }
+.layer-empty { font-size: 12.5px; color: var(--text-dim); font-style: italic; padding: 2px 4px; }
+.layer-row { display: flex; align-items: center; gap: 6px; padding: 3px 4px; border-radius: var(--radius); cursor: pointer; border: 1px solid transparent; }
+.layer-row:hover { background: var(--surface-hover); }
+.layer-row.selected { border-color: var(--gold); background: rgba(201,162,39,.07); }
+.layer-row.off .layer-name, .layer-row.off .layer-thumb { opacity: .4; }
+.layer-eye { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 22px; background: none; border: 1px solid transparent; border-radius: var(--radius); color: var(--gold-bright); cursor: pointer; padding: 0; }
+.layer-eye:hover { border-color: var(--border); }
+.layer-eye.off { color: var(--text-dim); }
+.layer-thumb { flex-shrink: 0; width: 26px; height: 20px; display: inline-flex; align-items: center; justify-content: center; background: var(--bg); border: 1px solid var(--border-soft); border-radius: 2px; overflow: hidden; }
+.layer-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.layer-thumb img.round, .layer-thumb-dot { width: 18px; height: 18px; border-radius: 50%; }
+.layer-thumb-dot { background: var(--gold); opacity: .6; }
+.layer-name { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.scene-image.layer-hidden, .scene-token.layer-hidden { opacity: .3; }
+.scene-image.layer-hidden { outline: 2px dashed var(--text-dim); }
+
+/* Calques : camp des personnages et renommage des décors */
+button.layer-faction { padding: 0; cursor: pointer; border-radius: 50%; width: 24px; height: 24px; border: 2px solid; background: var(--bg); }
+button.layer-faction img.round, button.layer-faction .layer-thumb-dot { width: 100%; height: 100%; }
+.faction-ally.layer-faction { border-color: #5bb55b; }
+.faction-enemy.layer-faction { border-color: #d64545; }
+.faction-npc.layer-faction { border-color: #4a8fe0; }
+.layer-faction-tag { flex-shrink: 0; margin-left: auto; font-family: var(--font-mono); font-size: 9.5px; text-transform: uppercase; letter-spacing: .04em; padding: 1px 5px; border-radius: 2px; border: 1px solid; }
+.layer-faction-tag.faction-ally { color: #7fcf7f; border-color: #3f7f3f; }
+.layer-faction-tag.faction-enemy { color: #e37070; border-color: #8f3535; }
+.layer-faction-tag.faction-npc { color: #79aef0; border-color: #355f94; }
+.layer-rename { flex: 1; min-width: 0; background: var(--bg); border: 1px solid var(--gold); color: var(--text); font-size: 13px; padding: 1px 5px; border-radius: 2px; }
+.layer-edit { flex-shrink: 0; margin-left: auto; background: none; border: none; color: var(--text-dim); cursor: pointer; font-size: 13px; padding: 0 4px; visibility: hidden; }
+.layer-row:hover .layer-edit { visibility: visible; }
+.layer-edit:hover { color: var(--gold-bright); }
+
+/* Pions : mort (grisé) et tour en cours */
+.scene-token.dead .scene-token-disc { filter: grayscale(1) brightness(.55); border-color: #6b6b6b; }
+.scene-token.dead .scene-token-name { opacity: .55; text-decoration: line-through; }
+.scene-token.current .scene-token-disc { animation: token-turn 1.6s ease-in-out infinite; }
+@keyframes token-turn {
+  0%, 100% { box-shadow: 0 0 0 3px rgba(230,196,88,.9), 0 0 18px 4px rgba(230,196,88,.45); }
+  50% { box-shadow: 0 0 0 6px rgba(230,196,88,.6), 0 0 32px 10px rgba(230,196,88,.3); }
+}
+
+/* Ordre de passage : cartes sous la scène */
+.initiative { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px 14px; }
+.initiative-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.initiative-head h3 { margin: 0; font-family: var(--font-display); font-size: 15px; color: var(--gold-bright); }
+.initiative-round { font-family: var(--font-mono); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); border: 1px solid var(--border); padding: 2px 8px; border-radius: 2px; }
+.initiative-head .spacer { flex: 1; }
+.initiative-cards { display: flex; align-items: flex-end; overflow-x: auto; overflow-y: visible; padding: 16px 4px 6px; min-height: 196px; scrollbar-width: thin; }
+.init-card { position: relative; flex: 0 0 116px; width: 116px; height: 172px; margin-right: 8px; background: linear-gradient(180deg, #2a241b, #1b1712); border: 2px solid var(--border); border-radius: 8px; padding: 6px; display: flex; flex-direction: column; align-items: center; gap: 4px; cursor: grab; box-shadow: 0 4px 12px rgba(0,0,0,.45); transition: transform .15s ease, box-shadow .15s ease, margin .15s ease, opacity .15s; user-select: none; }
+.init-card.faction-ally { border-color: #3f7f3f; }
+.init-card.faction-enemy { border-color: #8f3535; }
+.init-card.faction-npc { border-color: #355f94; }
+.init-card.stacked { margin-left: -66px; }
+.init-card:hover { transform: translateY(-12px); z-index: 500 !important; box-shadow: 0 10px 24px rgba(0,0,0,.6); }
+.init-card.current { transform: translateY(-10px); box-shadow: 0 0 0 2px var(--gold-bright), 0 0 22px rgba(230,196,88,.45); }
+.init-card.selected { outline: 2px dashed var(--gold); outline-offset: 2px; }
+.init-card.dead { filter: grayscale(1); opacity: .5; }
+.init-card.off .init-card-portrait, .init-card.off .init-card-name { opacity: .4; }
+.init-card.dragging { opacity: .35; }
+.init-card.drop-before::before, .init-drop-end { content: ''; position: absolute; left: -7px; top: 6px; bottom: 6px; width: 3px; border-radius: 2px; background: var(--gold-bright); }
+.init-drop-end { position: relative; left: 0; flex: 0 0 3px; height: 160px; }
+.init-card-rank { position: absolute; top: 4px; left: 6px; font-family: var(--font-mono); font-size: 10.5px; color: var(--text-dim); }
+.init-card-portrait { width: 72px; height: 72px; margin-top: 8px; border-radius: 50%; overflow: hidden; background: var(--bg); border: 2px solid var(--border); display: flex; align-items: center; justify-content: center; color: var(--gold-bright); font-family: var(--font-display); font-size: 28px; flex-shrink: 0; }
+.init-card.faction-ally .init-card-portrait { border-color: #5bb55b; }
+.init-card.faction-enemy .init-card-portrait { border-color: #d64545; }
+.init-card.faction-npc .init-card-portrait { border-color: #4a8fe0; }
+.init-card-portrait img { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.init-card-name { font-size: 13px; line-height: 1.15; text-align: center; max-height: 2.3em; overflow: hidden; width: 100%; color: var(--text); }
+.init-card-hp { width: 100%; margin-top: auto; background: var(--bg); border: 1px solid var(--border); color: var(--text); font-family: var(--font-mono); font-size: 12px; text-align: center; padding: 3px 4px; border-radius: var(--radius); cursor: text; }
+.init-card-hp:focus { border-color: var(--gold); outline: none; }
+.init-card-actions { display: flex; gap: 6px; }
+.init-card-btn { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 22px; background: none; border: 1px solid var(--border); border-radius: var(--radius); color: var(--gold-bright); cursor: pointer; padding: 0; }
+.init-card-btn:hover { border-color: var(--gold); }
+.init-card-btn.off { color: var(--text-dim); }
+.init-card-btn.tomb { color: var(--text-dim); }
+.init-card-btn.tomb.on { color: #e6e6e6; background: #4a4a4a; border-color: #777; }
+
+.btn-locked { color: var(--gold-bright); border-color: var(--gold); background: rgba(201,162,39,.1); }
+.initiative-cards.locked .init-card { cursor: default; }
+
+/* Comptes : personnage rattaché, couleur */
+.account-character { background: var(--bg); border: 1px solid var(--border); color: var(--text); padding: 5px 8px; border-radius: var(--radius); font-size: 12.5px; max-width: 190px; }
+.whoami-color { width: 22px; height: 22px; vertical-align: middle; margin: 0 6px 0 4px; }
+
+/* Vue joueur : tour, dessin, cartes en lecture seule */
+.game-player-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.my-turn { font-family: var(--font-mono); font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--me); border: 1px solid var(--me); padding: 3px 9px; border-radius: 2px; animation: my-turn 1.6s ease-in-out infinite; }
+@keyframes my-turn { 50% { box-shadow: 0 0 12px var(--me); } }
+.scene-drawing { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+.scene-drawing.active { pointer-events: auto; cursor: crosshair; }
+.init-card.readonly { cursor: default; }
+.init-card.readonly:hover { transform: translateY(-12px); }
+.init-card.mine { box-shadow: 0 0 0 2px var(--teal-bright), 0 4px 12px rgba(0,0,0,.45); }
+.init-card-hp.readonly { display: flex; align-items: center; justify-content: center; min-height: 24px; cursor: default; }
+.init-card-hp.readonly.empty { color: var(--text-dim); }
+
+/* Corbeille des scènes */
+.game-trash { margin-top: 10px; border-top: 1px solid var(--border-soft); padding-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+.game-trash-toggle { background: none; border: none; color: var(--text-muted); font-family: var(--font-mono); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; text-align: left; cursor: pointer; padding: 4px 2px; }
+.game-trash-toggle:hover { color: var(--text); }
+.game-trash-item { display: flex; align-items: center; gap: 6px; padding: 2px 2px 2px 6px; }
+.game-trash-name { flex: 1; min-width: 0; font-size: 13.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.game-trash-date { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-dim); }
+.game-trash-item .btn-sm { padding: 2px 7px; }

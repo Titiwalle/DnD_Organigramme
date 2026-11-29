@@ -19,3 +19,5 @@ backend/data/*.json
 .idea/
 
 DEPLOY.md
+# Environnement de dev local (mots de passe de test)
+backend/.env.dev

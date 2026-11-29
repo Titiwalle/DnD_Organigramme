@@ -263,7 +263,14 @@ def find_user(username):
 
 def public_user(u):
     """Ce que l'API montre d'un compte : jamais le hachage du mot de passe."""
-    return {"username": u["username"], "role": u["role"], "createdAt": u["createdAt"]}
+    return {
+        "username": u["username"],
+        "role": u["role"],
+        "mj": bool(u.get("mj")),
+        "characterId": u.get("characterId"),
+        "color": u.get("color"),
+        "createdAt": u["createdAt"],
+    }
 
 
 def other_admins_count(username):
@@ -437,7 +444,30 @@ def me():
         session.clear()
         return jsonify(None)
     session["role"] = current["role"]
-    return jsonify({"username": current["username"], "role": current["role"]})
+    return jsonify({
+        "username": current["username"],
+        "role": current["role"],
+        "mj": bool(current.get("mj")),
+        "characterId": current.get("characterId"),
+        "color": current.get("color"),
+    })
+
+
+COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+@app.put("/api/me/color")
+@login_required
+def set_my_color():
+    """Couleur choisie par le compte qui a un personnage rattaché (nom en haut, dessins)."""
+    user = find_user(session["username"])
+    if not user or not user.get("characterId"):
+        return jsonify({"error": "Il faut un personnage rattaché pour choisir une couleur."}), 403
+    color = (request.get_json(force=True, silent=True) or {}).get("color")
+    if not isinstance(color, str) or not COLOR_RE.match(color):
+        return jsonify({"error": "Couleur invalide."}), 400
+    db().users.update_one({"_id": user["_id"]}, {"$set": {"color": color.lower()}})
+    return jsonify({"color": color.lower()})
 
 
 @app.get("/api/users")
@@ -489,6 +519,15 @@ def update_user(username):
         if user["role"] == "admin" and new_role != "admin" and other_admins_count(user["username"]) == 0:
             return jsonify({"error": "Il doit rester au moins un compte admin."}), 400
         changes["role"] = new_role
+
+    if "mj" in body and bool(body["mj"]) != bool(user.get("mj")):
+        changes["mj"] = bool(body["mj"])
+
+    if "characterId" in body:
+        char_id = body.get("characterId") or None
+        if char_id and not find_character(char_id):
+            return jsonify({"error": "Personnage introuvable."}), 400
+        changes["characterId"] = char_id
 
     new_password = body.get("password")
     if new_password:
@@ -975,6 +1014,7 @@ def delete_character(char_id):
             {"toId": char_id, "toKind": {"$in": ["character", None]}},
         ]
     })
+    game.remove_character_tokens(char_id)
     return "", 204
 
 
@@ -1181,6 +1221,12 @@ def export_data():
         as_attachment=True,
         download_name=f"registre-sauvegarde-{timestamp}.zip"
     )
+
+
+# Onglet Jeu (scènes du Maître MJ) : importé en dernier, il s'appuie sur les helpers ci-dessus.
+import game  # noqa: E402
+
+app.register_blueprint(game.bp)
 
 
 if __name__ == "__main__":

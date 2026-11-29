@@ -7,7 +7,7 @@ function fmtDate(ts) {
   return new Date(ts).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
-export default function AccountManager({ currentUsername, onClose, onToast }) {
+export default function AccountManager({ currentUsername, characters = [], onClose, onToast, onSelfMjChange, onSelfCharacterChange }) {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showNew, setShowNew] = useState(false);
@@ -49,6 +49,29 @@ export default function AccountManager({ currentUsername, onClose, onToast }) {
       onToast(err.message);
     }
   }
+
+  async function handleMjChange(username, mj) {
+    try {
+      await api.updateUser(username, { mj });
+      if (username === currentUsername && onSelfMjChange) onSelfMjChange(mj);
+      onToast(mj ? `${username} est maintenant Maître MJ.` : `${username} n'est plus Maître MJ.`);
+      refresh();
+    } catch (err) {
+      onToast(err.message);
+    }
+  }
+
+  async function handleCharacterChange(username, characterId) {
+    try {
+      await api.updateUser(username, { characterId: characterId || null });
+      if (username === currentUsername && onSelfCharacterChange) onSelfCharacterChange(characterId || null);
+      refresh();
+    } catch (err) {
+      onToast(err.message);
+    }
+  }
+
+  const sortedCharacters = [...characters].sort((a, b) => (a.name || '').localeCompare(b.name || '', 'fr'));
 
   async function handlePasswordReset(username) {
     if (editPassword.length < 4) {
@@ -104,13 +127,33 @@ export default function AccountManager({ currentUsername, onClose, onToast }) {
                     <span className={`badge ${u.role === 'admin' ? 'badge-principal' : 'badge-secondaire'}`}>
                       {u.role === 'admin' ? 'Admin' : u.role === 'lecteur' ? 'Lecteur' : 'Membre'}
                     </span>
+                    {u.mj && <span className="badge badge-mj">Maître MJ</span>}
                     <div style={{ fontSize: 12, color: 'var(--text-dim)', fontFamily: 'var(--font-mono)', marginTop: 4 }}>
                       Créé le {fmtDate(u.createdAt)}
                     </div>
                   </div>
 
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <select
+                      className="account-character"
+                      value={u.characterId || ''}
+                      onChange={(e) => handleCharacterChange(u.username, e.target.value)}
+                      aria-label={`Personnage rattaché à ${u.username}`}
+                      title="Personnage joué par ce compte (PV modifiables, dessin pendant son tour)"
+                    >
+                      <option value="">— Aucun personnage —</option>
+                      {sortedCharacters.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                    <label className="mj-check" title="Peut créer et afficher les scènes de l'onglet Jeu">
+                      <input type="checkbox" checked={!!u.mj} onChange={(e) => handleMjChange(u.username, e.target.checked)} />
+                      Maître MJ
+                    </label>
                   {u.username !== currentUsername && (
-                    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <>
                       <select
                         value={u.role}
                         onChange={(e) => handleRoleChange(u.username, e.target.value)}
@@ -133,8 +176,9 @@ export default function AccountManager({ currentUsername, onClose, onToast }) {
                       <button className="btn btn-danger btn-sm" onClick={() => setConfirm({ username: u.username })}>
                         Supprimer
                       </button>
-                    </div>
+                    </>
                   )}
+                  </div>
                 </div>
 
                 {editingUsername === u.username && (
