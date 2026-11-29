@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
  * Dessins posés sur la scène (en unités de scène, comme les pions).
  * Quand `drawing` est fourni, le calque capte la souris / le doigt pour tracer.
  */
-export default function SceneDrawing({ strokes, width, height, scale, drawing }) {
+export default function SceneDrawing({ strokes, bounds, scale, drawing }) {
   const [live, setLive] = useState(null);
   const svgRef = useRef(null);
   const liveRef = useRef(null);
@@ -18,7 +18,7 @@ export default function SceneDrawing({ strokes, width, height, scale, drawing })
 
   function toScene(e) {
     const r = svgRef.current.getBoundingClientRect();
-    return [((e.clientX - r.left) / r.width) * width, ((e.clientY - r.top) / r.height) * height];
+    return [bounds.x + ((e.clientX - r.left) / r.width) * bounds.w, bounds.y + ((e.clientY - r.top) / r.height) * bounds.h];
   }
 
   function handleDown(e) {
@@ -59,9 +59,10 @@ export default function SceneDrawing({ strokes, width, height, scale, drawing })
     <svg
       ref={svgRef}
       className={`scene-drawing ${drawing ? 'active' : ''}`}
-      width={width}
-      height={height}
-      viewBox={`0 0 ${width} ${height}`}
+      style={{ left: bounds.x, top: bounds.y }}
+      width={bounds.w}
+      height={bounds.h}
+      viewBox={`${bounds.x} ${bounds.y} ${bounds.w} ${bounds.h}`}
       onPointerDown={handleDown}
       onPointerMove={handleMove}
       onPointerUp={handleUp}

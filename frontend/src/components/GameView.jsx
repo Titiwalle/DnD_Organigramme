@@ -5,6 +5,7 @@ import ConfirmModal from './ConfirmModal.jsx';
 import SceneViewport, { Token, imageUrl } from './SceneViewport.jsx';
 import InitiativeTracker, { currentTurnId, nextTurn } from './InitiativeTracker.jsx';
 import SceneDrawing from './SceneDrawing.jsx';
+import { sceneBounds, clampToBounds, GridLayer, FogLayer, allCells, DEFAULT_CELL } from './SceneLayers.jsx';
 
 const POLL_MS = 3000;
 const SAVE_DELAY_MS = 450;
@@ -74,9 +75,16 @@ function startDrag(e, scale, onMove, onEnd) {
   window.addEventListener('pointercancel', up);
 }
 
-function SceneContent({ scene, charactersById, scale, editor, drawing }) {
+function fogCellSize(scene) {
+  const fog = scene.fog;
+  if (fog && fog.cells && fog.cells.length && fog.size) return fog.size;
+  return (scene.grid && scene.grid.size) || DEFAULT_CELL;
+}
+
+function SceneContent({ scene, charactersById, scale, editor, drawing, viewer }) {
   const images = scene.images || [];
   const tokens = scene.tokens || [];
+  const bounds = sceneBounds(scene);
   return (
     <>
       {images.map((im) => (
@@ -96,6 +104,7 @@ function SceneContent({ scene, charactersById, scale, editor, drawing }) {
           )}
         </div>
       ))}
+      <GridLayer grid={scene.grid} bounds={bounds} scale={scale} />
       {tokens.map((t) => (
         <Token
           key={t.id}
@@ -108,7 +117,16 @@ function SceneContent({ scene, charactersById, scale, editor, drawing }) {
           onPointerDown={editor?.tokensEditable ? (e) => editor.onTokenPointerDown(e, t) : undefined}
         />
       ))}
-      <SceneDrawing strokes={scene.strokes} width={scene.width} height={scene.height} scale={scale} drawing={drawing} />
+      <FogLayer
+        fog={scene.fog}
+        cellSize={fogCellSize(scene)}
+        bounds={bounds}
+        viewer={!!viewer}
+        editing={!!editor?.fogEditing}
+        onPaint={editor?.onFogPaint}
+        onPaintEnd={editor?.onFogPaintEnd}
+      />
+      <SceneDrawing strokes={scene.strokes} bounds={bounds} scale={scale} drawing={drawing} />
     </>
   );
 }
@@ -225,10 +243,11 @@ function PlayerView({ user, charactersById, showToast }) {
           au tour suivant.
         </p>
       )}
-      <SceneViewport width={scene.width} height={scene.height} background={scene.background} fitKey={scene.id}>
+      <SceneViewport width={scene.width} height={scene.height} bounds={sceneBounds(scene)} background={scene.background} fitKey={scene.id}>
         {(scale) => (
           <SceneContent
             scene={scene}
+            viewer
             charactersById={charactersById}
             scale={scale}
             drawing={drawMode ? { color: user.color || '#e6c458', onStroke: handleStroke } : null}
@@ -255,6 +274,7 @@ function SceneEditor({ sceneId, characters, charactersById, isActive, layersSlot
   const [uploading, setUploading] = useState(0);
   const [pickId, setPickId] = useState('');
   const [newTokenSize, setNewTokenSize] = useState(90);
+  const [fogEditing, setFogEditing] = useState(false);
   const sceneRef = useRef(null);
   const timerRef = useRef(null);
   const chainRef = useRef(Promise.resolve());
@@ -336,7 +356,9 @@ function SceneEditor({ sceneId, characters, charactersById, isActive, layersSlot
       turnId: currentTurnId(s),
       round: s.round || 1,
       roundStartId: s.roundStartId || null,
-      initiativeLocked: !!s.initiativeLocked
+      initiativeLocked: !!s.initiativeLocked,
+      grid: s.grid || { enabled: false, size: DEFAULT_CELL, opacity: 0.35 },
+      fog: s.fog || { size: DEFAULT_CELL, cells: [] }
     };
     if (includeLayout) Object.assign(body, { width: s.width, height: s.height, background: s.background });
     return body;
@@ -455,11 +477,12 @@ function SceneEditor({ sceneId, characters, charactersById, isActive, layersSlot
     }
     const s = sceneRef.current;
     const c = viewRef.current ? viewRef.current.center() : { x: s.width / 2, y: s.height / 2 };
+    const p = clampToBounds(sceneBounds(s), c.x, c.y);
     const t = {
       id: newId(),
       characterId: pickId,
-      x: Math.min(s.width, Math.max(0, c.x)),
-      y: Math.min(s.height, Math.max(0, c.y)),
+      x: p.x,
+      y: p.y,
       size: newTokenSize,
       hidden: false,
       faction: 'ally'
@@ -508,15 +531,10 @@ function SceneEditor({ sceneId, characters, charactersById, isActive, layersSlot
     }
     pasteCountRef.current += 1;
     const offset = 40 * pasteCountRef.current;
-    const s = sceneRef.current;
+    const b = sceneBounds(sceneRef.current);
     const pasted = tokenClipboard
       .filter((t) => charactersById[t.characterId])
-      .map((t) => ({
-        ...t,
-        id: newId(),
-        x: Math.min(s.width, Math.max(0, t.x + offset)),
-        y: Math.min(s.height, Math.max(0, t.y + offset))
-      }));
+      .map((t) => ({ ...t, id: newId(), ...clampToBounds(b, t.x + offset, t.y + offset) }));
     update((cur) => ({ ...cur, tokens: [...cur.tokens, ...pasted] }));
     setSelection(pasted.map((t) => t.id));
   }
@@ -585,6 +603,24 @@ function SceneEditor({ sceneId, characters, charactersById, isActive, layersSlot
     update((s) => ({ ...s, initiativeLocked: !s.initiativeLocked }));
   }
 
+  function patchGrid(changes) {
+    update((s) => ({ ...s, grid: { enabled: false, size: DEFAULT_CELL, opacity: 0.35, ...(s.grid || {}), ...changes } }));
+  }
+
+  function setFog(cells, size) {
+    update((s) => ({ ...s, fog: { size: size || fogCellSize(s), cells } }), false);
+  }
+
+  function coverAllFog() {
+    const s = sceneRef.current;
+    const size = (s.grid && s.grid.size) || DEFAULT_CELL;
+    update((cur) => ({ ...cur, fog: { size, cells: allCells(sceneBounds(cur), size) } }));
+  }
+
+  function clearFog() {
+    update((s) => ({ ...s, fog: { size: (s.grid && s.grid.size) || DEFAULT_CELL, cells: [] } }));
+  }
+
   function toggleTokenHidden(id) {
     update((s) => ({ ...s, tokens: s.tokens.map((t) => (t.id === id ? { ...t, hidden: !t.hidden } : t)) }));
   }
@@ -608,8 +644,11 @@ function SceneEditor({ sceneId, characters, charactersById, isActive, layersSlot
 
   const editor = {
     selection,
-    imagesEditable: !locked,
-    tokensEditable: locked,
+    imagesEditable: !locked && !fogEditing,
+    tokensEditable: locked && !fogEditing,
+    fogEditing,
+    onFogPaint: setFog,
+    onFogPaintEnd: scheduleSave,
     onImagePointerDown(e, im) {
       if (e.button !== 0) return; // clic droit : déplacer la carte
       setSelection([im.id]);
@@ -644,6 +683,7 @@ function SceneEditor({ sceneId, characters, charactersById, isActive, layersSlot
       const ids = selection.includes(t.id) ? selection : [t.id];
       if (!selection.includes(t.id)) setSelection([t.id]);
       const s = sceneRef.current;
+      const b = sceneBounds(s);
       const start = Object.fromEntries(s.tokens.filter((x) => ids.includes(x.id)).map((x) => [x.id, { x: x.x, y: x.y }]));
       startDrag(
         e,
@@ -654,11 +694,7 @@ function SceneEditor({ sceneId, characters, charactersById, isActive, layersSlot
               ...cur,
               tokens: cur.tokens.map((x) =>
                 start[x.id]
-                  ? {
-                      ...x,
-                      x: Math.min(cur.width, Math.max(0, start[x.id].x + dx)),
-                      y: Math.min(cur.height, Math.max(0, start[x.id].y + dy))
-                    }
+                  ? { ...x, ...clampToBounds(b, start[x.id].x + dx, start[x.id].y + dy) }
                   : x
               )
             }),
@@ -819,8 +855,66 @@ function SceneEditor({ sceneId, characters, charactersById, isActive, layersSlot
         </div>
       )}
 
+      <div className="game-tools game-board-tools">
+        <label className="game-check">
+          <input type="checkbox" checked={!!(scene.grid && scene.grid.enabled)} onChange={(e) => patchGrid({ enabled: e.target.checked })} />
+          Grille
+        </label>
+        {scene.grid && scene.grid.enabled && (
+          <>
+            <label className="game-field">
+              Case
+              <input
+                type="range"
+                min="20"
+                max="300"
+                step="5"
+                value={(scene.grid || { enabled: false, size: DEFAULT_CELL, opacity: 0.35 }).size}
+                onChange={(e) => patchGrid({ size: Number(e.target.value) })}
+              />
+              <span className="game-field-value">{(scene.grid || { enabled: false, size: DEFAULT_CELL, opacity: 0.35 }).size}</span>
+            </label>
+            <label className="game-field">
+              Opacité
+              <input
+                type="range"
+                min="0.05"
+                max="1"
+                step="0.05"
+                value={(scene.grid || { enabled: false, size: DEFAULT_CELL, opacity: 0.35 }).opacity}
+                onChange={(e) => patchGrid({ opacity: Number(e.target.value) })}
+              />
+            </label>
+          </>
+        )}
+        <span className="game-tools-sep" />
+        <button
+          type="button"
+          className={`btn btn-sm ${fogEditing ? 'btn-locked' : ''}`}
+          onClick={() => {
+            setFogEditing((f) => !f);
+            setSelection([]);
+          }}
+          aria-pressed={fogEditing}
+        >
+          {fogEditing ? '🌫 Édition du brouillard : activée' : '🌫 Éditer le brouillard'}
+        </button>
+        {fogEditing && (
+          <>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={coverAllFog}>
+              Tout couvrir
+            </button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={clearFog} disabled={!(scene.fog && scene.fog.cells && scene.fog.cells.length)}>
+              Tout dégager
+            </button>
+          </>
+        )}
+      </div>
+
       <p className="game-hint">
-        {locked
+        {fogEditing
+          ? 'Brouillard : clic gauche (glisser) pour ajouter des cases noires, clic droit pour en retirer, molette enfoncée pour déplacer la carte. Les joueurs ne voient pas les personnages sous le brouillard.'
+          : locked
           ? 'Glisse les pions pour les placer. Ctrl+clic pour en sélectionner plusieurs, Ctrl+C / Ctrl+V pour les dupliquer, Suppr pour les retirer. Molette pour zoomer, glisse le fond pour te déplacer.'
           : 'Glisse une image pour la déplacer, tire le coin doré pour la redimensionner. Verrouille la scène quand le décor est prêt.'}
       </p>
@@ -829,6 +923,7 @@ function SceneEditor({ sceneId, characters, charactersById, isActive, layersSlot
         ref={viewRef}
         width={scene.width}
         height={scene.height}
+        bounds={sceneBounds(scene)}
         background={scene.background}
         fitKey={scene.id}
         onBackgroundPointerDown={(e) => {

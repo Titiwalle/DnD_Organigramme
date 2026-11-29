@@ -32,6 +32,37 @@ DEFAULT_W, DEFAULT_H = 2400, 1600
 TOKEN_MIN, TOKEN_MAX = 20, 600
 MAX_IMAGES, MAX_TOKENS = 60, 120
 FACTIONS = ("ally", "enemy", "npc")  # contour vert, rouge, bleu
+FOG_CELL_RE = re.compile(r"^-?\d{1,4},-?\d{1,4}$")
+MAX_FOG_CELLS = 40000
+
+
+def clean_grid(raw):
+    raw = raw if isinstance(raw, dict) else {}
+    return {
+        "enabled": bool(raw.get("enabled")),
+        "size": int(_num(raw.get("size"), 10, 400, 70)),
+        "opacity": round(_num(raw.get("opacity"), 0.05, 1, 0.35), 2),
+    }
+
+
+def clean_fog(raw):
+    raw = raw if isinstance(raw, dict) else {}
+    cells = []
+    seen = set()
+    for c in (raw.get("cells") or [])[:MAX_FOG_CELLS]:
+        if isinstance(c, str) and FOG_CELL_RE.match(c) and c not in seen:
+            seen.add(c)
+            cells.append(c)
+    return {"size": int(_num(raw.get("size"), 10, 400, 70)), "cells": cells}
+
+
+def fogged(token, fog):
+    """Le centre du pion est-il sous le brouillard ?"""
+    if not fog or not fog.get("cells"):
+        return False
+    size = fog.get("size") or 70
+    key = f"{int(token['x'] // size)},{int(token['y'] // size)}"
+    return key in set(fog["cells"])
 
 
 def db():
@@ -97,8 +128,8 @@ def clean_tokens(raw, width, height, character_ids):
         tokens.append({
             "id": _id(item.get("id")),
             "characterId": item["characterId"],
-            "x": _num(item.get("x"), 0, width, width / 2),
-            "y": _num(item.get("y"), 0, height, height / 2),
+            "x": _num(item.get("x"), -2 * width, 6 * width, width / 2),
+            "y": _num(item.get("y"), -2 * height, 6 * height, height / 2),
             "size": _num(item.get("size"), TOKEN_MIN, TOKEN_MAX, 90),
             "hidden": bool(item.get("hidden")),
             "faction": item.get("faction") if item.get("faction") in FACTIONS else "ally",
@@ -244,6 +275,11 @@ def update_scene(scene_id):
             for img in scene.get("images", [])
         ]
 
+    if "grid" in body:
+        changes["grid"] = clean_grid(body.get("grid"))
+    if "fog" in body:
+        changes["fog"] = clean_fog(body.get("fog"))
+
     if "tokens" in body:
         character_ids = {c["_id"] for c in db().characters.find({}, {"_id": 1})}
         changes["tokens"] = clean_tokens(body.get("tokens"), width, height, character_ids)
@@ -375,7 +411,11 @@ def get_active():
     doc = public_scene(scene)
     # Les joueurs ne reçoivent ni les calques cachés par le MJ ni les fiches qu'ils ne peuvent pas voir.
     doc["images"] = [i for i in doc.get("images", []) if not i.get("hidden")]
-    doc["tokens"] = [t for t in doc.get("tokens", []) if t["characterId"] in visible and not t.get("hidden")]
+    fog = doc.get("fog")
+    doc["tokens"] = [
+        t for t in doc.get("tokens", [])
+        if t["characterId"] in visible and not t.get("hidden") and not fogged(t, fog)
+    ]
     shown = {t["id"] for t in doc["tokens"]}
     doc["initiative"] = [i for i in doc.get("initiative", []) if i in shown]
     doc["hp"] = {k: v for k, v in (doc.get("hp") or {}).items() if k in shown}
@@ -452,7 +492,7 @@ def add_stroke():
     points = []
     for pt in (body.get("points") or [])[:MAX_POINTS]:
         if isinstance(pt, (list, tuple)) and len(pt) == 2:
-            points.append([round(_num(pt[0], -w, 2 * w, 0), 1), round(_num(pt[1], -h, 2 * h, 0), 1)])
+            points.append([round(_num(pt[0], -2 * w, 6 * w, 0), 1), round(_num(pt[1], -2 * h, 6 * h, 0), 1)])
     if len(points) < 2:
         return jsonify({"error": "Trait trop court."}), 400
     if len(scene.get("strokes") or []) >= MAX_STROKES:

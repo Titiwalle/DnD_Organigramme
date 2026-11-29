@@ -87,8 +87,19 @@ export function signed(n) {
 }
 
 /** Tous les chiffres dérivés de la feuille (les « cases beiges » de l'Excel). */
-export function computeSheet(rawSheet) {
+/** Somme des bonus des objets équipés (CA, jets de sauvegarde, compétences, initiative, sorts). */
+export function equipmentBonus(equipment) {
+  const bonus = { ca: 0, saves: 0, skills: 0, initiative: 0, spell: 0 };
+  for (const item of equipment || []) {
+    if (!item.equipped) continue;
+    for (const key of Object.keys(bonus)) bonus[key] += Number(item[key]) || 0;
+  }
+  return bonus;
+}
+
+export function computeSheet(rawSheet, equipment) {
   const sheet = normalizeSheet(rawSheet);
+  const bonus = equipmentBonus(equipment);
   const pb = proficiencyBonus(sheet.niveau);
   const pbVal = pb ?? 0;
   const mods = Object.fromEntries(ABILITIES.map((a) => [a.key, modifier(sheet.scores[a.key])]));
@@ -96,14 +107,14 @@ export function computeSheet(rawSheet) {
   const saves = Object.fromEntries(
     ABILITIES.map((a) => {
       const m = mods[a.key];
-      return [a.key, m == null ? null : m + (sheet.saves[a.key] ? pbVal : 0)];
+      return [a.key, m == null ? null : m + (sheet.saves[a.key] ? pbVal : 0) + bonus.saves];
     })
   );
 
   const skills = Object.fromEntries(
     SKILLS.map((s) => {
       const m = mods[s.ability];
-      return [s.key, m == null ? null : m + (sheet.skills[s.key] || 0) * pbVal];
+      return [s.key, m == null ? null : m + (sheet.skills[s.key] || 0) * pbVal + bonus.skills];
     })
   );
 
@@ -114,10 +125,12 @@ export function computeSheet(rawSheet) {
     mods,
     saves,
     skills,
-    initiative: mods.DEX,
+    bonus,
+    ca: sheet.ca == null ? null : sheet.ca + bonus.ca,
+    initiative: mods.DEX == null ? null : mods.DEX + bonus.initiative,
     passivePerception: mods.SAG == null ? null : 10 + skills.perception,
-    spellAttack: castMod == null ? null : castMod + pbVal,
-    spellDC: castMod == null ? null : 8 + castMod + pbVal
+    spellAttack: castMod == null ? null : castMod + pbVal + bonus.spell,
+    spellDC: castMod == null ? null : 8 + castMod + pbVal + bonus.spell
   };
 }
 

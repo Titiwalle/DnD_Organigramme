@@ -12,7 +12,7 @@ function clamp(v, lo, hi) {
  * Le contenu est dessiné en « unités de scène » : 1 unité = 1 px à 100 %.
  * `children(scale)` reçoit l'échelle courante (utile pour convertir un déplacement de souris).
  */
-const SceneViewport = forwardRef(function SceneViewport({ width, height, background, fitKey, onBackgroundPointerDown, children }, ref) {
+const SceneViewport = forwardRef(function SceneViewport({ width, height, bounds, background, fitKey, onBackgroundPointerDown, children }, ref) {
   const boxRef = useRef(null);
   const [cam, setCam] = useState({ x: 0, y: 0, s: 0.4 });
   const camRef = useRef(cam);
@@ -22,10 +22,11 @@ const SceneViewport = forwardRef(function SceneViewport({ width, height, backgro
 
   function fit() {
     const box = boxRef.current;
-    if (!box || !width || !height) return;
+    const b = bounds || { x: 0, y: 0, w: width, h: height };
+    if (!box || !b.w || !b.h) return;
     const { clientWidth: vw, clientHeight: vh } = box;
-    const s = clamp(Math.min(vw / width, vh / height) * 0.94, MIN_SCALE, MAX_SCALE);
-    setCam({ s, x: (vw - width * s) / 2, y: (vh - height * s) / 2 });
+    const s = clamp(Math.min(vw / b.w, vh / b.h) * 0.94, MIN_SCALE, MAX_SCALE);
+    setCam({ s, x: (vw - b.w * s) / 2 - b.x * s, y: (vh - b.h * s) / 2 - b.y * s });
   }
 
   function zoomAt(factor, mx, my) {
@@ -152,7 +153,9 @@ const SceneViewport = forwardRef(function SceneViewport({ width, height, backgro
         <button type="button" onClick={() => zoomCenter(1 / 1.25)} aria-label="Dézoomer">−</button>
         <span>{Math.round(cam.s * 100)}%</span>
         <button type="button" onClick={() => zoomCenter(1.25)} aria-label="Zoomer">+</button>
-        <button type="button" onClick={fit} aria-label="Voir toute la scène" title="Voir toute la scène">⤢</button>
+        <button type="button" className="scene-recenter" onClick={fit} title="Recadrer la vue sur toute la scène">
+          ⌖ Recentrer
+        </button>
       </div>
     </div>
   );

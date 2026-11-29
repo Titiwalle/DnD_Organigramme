@@ -106,6 +106,12 @@ export const api = {
     request(`/characters/${id}/testimony`, { method: 'DELETE' }),
 
   getRelations: () => request('/relations'),
+  updateEquipment: (id, items) => request(`/characters/${id}/equipment`, { method: 'PUT', body: JSON.stringify({ items }) }),
+  updateAvatar: (id, avatar) => request(`/characters/${id}/avatar`, { method: 'PUT', body: JSON.stringify({ avatar }) }),
+  getMedia: (id) => request(`/characters/${id}/media`),
+  addMedia: (id, dataUrl) => request(`/characters/${id}/media`, { method: 'POST', body: JSON.stringify({ dataUrl }) }),
+  deleteMedia: (id, mediaId) => request(`/characters/${id}/media/${mediaId}`, { method: 'DELETE' }),
+  mediaUrl: (mediaId) => `${BASE}/media/${mediaId}`,
   createRelation: (data) => request('/relations', { method: 'POST', body: JSON.stringify(data) }),
   deleteRelation: (id) => request(`/relations/${id}`, { method: 'DELETE' })
 };

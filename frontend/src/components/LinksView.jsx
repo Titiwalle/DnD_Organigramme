@@ -31,6 +31,8 @@ const CSS_VARS_FOR_EXPORT = [
   '--burgundy', '--burgundy-bright', '--teal', '--teal-bright', '--text', '--text-muted', '--text-dim'
 ];
 
+const HIDDEN_TYPES_KEY = 'registre.liens.typesMasques';
+
 export default function LinksView({ characters, relationTypes, affectations, roles, readOnly, showToast }) {
   const svgRef = useRef(null);
   const wrapRef = useRef(null);
@@ -53,6 +55,28 @@ export default function LinksView({ characters, relationTypes, affectations, rol
   const [zoom, setZoom] = useState(1);
   const [panOffset, setPanOffset] = useState({ x: 0, y: 0 });
   const [panning, setPanning] = useState(null);
+  // Types de liens masqués sur le graphique (mémorisé dans ce navigateur).
+  const [hiddenTypes, setHiddenTypes] = useState(() => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem(HIDDEN_TYPES_KEY) || '[]'));
+    } catch (e) {
+      return new Set();
+    }
+  });
+
+  function toggleType(key) {
+    setHiddenTypes((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      try {
+        localStorage.setItem(HIDDEN_TYPES_KEY, JSON.stringify([...next]));
+      } catch (e) {
+        // stockage indisponible : le filtre vaut pour cette visite
+      }
+      return next;
+    });
+  }
 
   useEffect(() => {
     const el = wrapRef.current;
@@ -544,6 +568,58 @@ export default function LinksView({ characters, relationTypes, affectations, rol
           </button>
         </div>
       </div>
+      {(() => {
+        const counts = {};
+        for (const r of relations) {
+          const key = (r.type || '').toLowerCase();
+          counts[key] = (counts[key] || 0) + 1;
+        }
+        const types = [
+          ...relationTypes.map((t) => ({ key: t.name.toLowerCase(), name: t.name, color: t.color })),
+          ...Object.keys(counts)
+            .filter((k) => !relationTypes.some((t) => t.name.toLowerCase() === k))
+            .map((k) => ({ key: k, name: relations.find((r) => (r.type || '').toLowerCase() === k).type || 'Sans type', color: FALLBACK_TYPE_COLOR }))
+        ].filter((t) => counts[t.key]);
+        if (!types.length) return null;
+        return (
+          <div className="links-filter" role="group" aria-label="Types de liens affichés">
+            <span className="links-filter-label">Liens affichés :</span>
+            {types.map((t) => {
+              const on = !hiddenTypes.has(t.key);
+              return (
+                <button
+                  key={t.key}
+                  type="button"
+                  className={`links-filter-chip ${on ? 'on' : ''}`}
+                  style={{ '--chip': t.color }}
+                  aria-pressed={on}
+                  onClick={() => toggleType(t.key)}
+                  title={on ? 'Cliquer pour masquer ces liens' : 'Cliquer pour afficher ces liens'}
+                >
+                  <span className="links-filter-dot" />
+                  {t.name} <em>{counts[t.key]}</em>
+                </button>
+              );
+            })}
+            {hiddenTypes.size > 0 && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => {
+                  setHiddenTypes(new Set());
+                  try {
+                    localStorage.removeItem(HIDDEN_TYPES_KEY);
+                  } catch (e) {
+                    // rien
+                  }
+                }}
+              >
+                Tout afficher
+              </button>
+            )}
+          </div>
+        );
+      })()}
       <div className="links-canvas-wrap" ref={wrapRef}>
         <div className="zoom-controls">
           <button type="button" onClick={() => zoomBy(-ZOOM_STEP)} aria-label="Dézoomer">
@@ -597,7 +673,7 @@ export default function LinksView({ characters, relationTypes, affectations, rol
               />
             ))}
 
-            {relations.map((r) => {
+            {relations.filter((r) => !hiddenTypes.has((r.type || '').toLowerCase())).map((r) => {
               const rawA = rawEndpoint(r.fromKind || 'character', r.fromId);
               const rawB = rawEndpoint(r.toKind || 'character', r.toId);
               if (!rawA || !rawB) return null;

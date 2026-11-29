@@ -59,3 +59,4 @@ def ensure_indexes():
     db.scenes.create_index("order")
     db.scenes.create_index("tokens.characterId")
     db.game_images.create_index("sceneId")
+    db.character_media.create_index("characterId")

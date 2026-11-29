@@ -365,7 +365,13 @@ export default function App() {
 
       {detailChar && (
         <CharacterDetail
+          key={detailChar.id}
           character={detailChar}
+          characters={characters}
+          relationTypes={relationTypes}
+          onCharacterChange={(updated) => setCharacters((prev) => prev.map((c) => (c.id === updated.id ? updated : c)))}
+          onOpenCharacter={setDetailId}
+          showToast={showToast}
           pseudo={user.username}
           statutSuggestions={statuts}
           affectationSuggestions={affectations.map((a) => a.name)}

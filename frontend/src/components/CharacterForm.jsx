@@ -29,6 +29,7 @@ export default function CharacterForm({
   });
   const [rawImage, setRawImage] = useState(null);
   const [confirmMakePublic, setConfirmMakePublic] = useState(false);
+  const [confirmNotRelease, setConfirmNotRelease] = useState(false);
 
   function update(field, value) {
     setForm((f) => ({ ...f, [field]: value }));
@@ -38,6 +39,8 @@ export default function CharacterForm({
     if (isEditingExisting && wasNotRelease && !checked) {
       // Décocher une fiche déjà Not Release la rend publique pour de bon : on confirme avant.
       setConfirmMakePublic(true);
+    } else if (checked) {
+      setConfirmNotRelease(true);
     } else {
       update('notRelease', checked);
     }
@@ -202,6 +205,17 @@ export default function CharacterForm({
             setConfirmMakePublic(false);
           }}
           onCancel={() => setConfirmMakePublic(false)}
+        />
+      )}
+
+      {confirmNotRelease && (
+        <ConfirmModal
+          message={'Passer cette fiche en Not Release ? Elle ne sera visible que par toi et le compte "Maitre" tant que tu ne la rends pas publique.'}
+          onConfirm={() => {
+            update('notRelease', true);
+            setConfirmNotRelease(false);
+          }}
+          onCancel={() => setConfirmNotRelease(false)}
         />
       )}
 

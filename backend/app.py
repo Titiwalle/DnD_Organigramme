@@ -1,3 +1,4 @@
+import base64
 import io
 import json
 import os
@@ -10,6 +11,7 @@ import uuid
 import zipfile
 from functools import wraps
 
+from bson.binary import Binary
 from flask import Flask, abort, jsonify, request, send_file, session
 from pymongo.errors import DuplicateKeyError
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -1015,6 +1017,8 @@ def delete_character(char_id):
         ]
     })
     game.remove_character_tokens(char_id)
+    db().character_media.delete_many({"characterId": char_id})
+    db().users.update_many({"characterId": char_id}, {"$set": {"characterId": None}})
     return "", 204
 
 
@@ -1115,6 +1119,137 @@ def update_sheet(char_id):
     character["updatedAt"] = now_ms()
     save_character(character)
     return jsonify(character)
+
+
+# ---------- Fiche : équipement, photo de profil, médias ----------
+
+EQUIP_BONUSES = ("ca", "saves", "skills", "initiative", "spell")
+MAX_EQUIPMENT = 60
+MAX_MEDIA_BYTES = 8 * 1024 * 1024
+MAX_MEDIA_PER_CHARACTER = 80
+MEDIA_DATA_URL_RE = re.compile(r"^data:(image/(?:png|jpeg|webp|gif));base64,(.+)$", re.S)
+
+
+def clean_equipment(raw):
+    items = []
+    for item in (raw or [])[:MAX_EQUIPMENT]:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()[:80]
+        if not name:
+            continue
+        clean = {
+            "id": str(item.get("id") or uuid.uuid4().hex[:10])[:20],
+            "name": name,
+            "equipped": bool(item.get("equipped")),
+            "note": str(item.get("note") or "").strip()[:200],
+        }
+        for key in EQUIP_BONUSES:
+            clean[key] = _int_in(item.get(key), -10, 10) or 0
+        items.append(clean)
+    return items
+
+
+def editable_character(char_id):
+    character = strip_id(find_character(char_id))
+    if not character or not can_view_character(character, session.get("username")):
+        abort(404)
+    return character
+
+
+@app.put("/api/characters/<char_id>/equipment")
+@login_required
+@write_access_required
+def update_equipment(char_id):
+    character = editable_character(char_id)
+    body = request.get_json(force=True, silent=True) or {}
+    character["equipment"] = clean_equipment(body.get("items"))
+    character["updatedAt"] = now_ms()
+    save_character(character)
+    return jsonify(character)
+
+
+@app.put("/api/characters/<char_id>/avatar")
+@login_required
+@write_access_required
+def update_avatar(char_id):
+    character = editable_character(char_id)
+    avatar = (request.get_json(force=True, silent=True) or {}).get("avatar") or ""
+    if not isinstance(avatar, str) or len(avatar) > MAX_AVATAR_LENGTH:
+        return jsonify({"error": "Image trop lourde, réessaie avec une image plus légère."}), 400
+    if avatar and not avatar.startswith("data:image/"):
+        return jsonify({"error": "Image invalide."}), 400
+    character["avatar"] = avatar
+    character["updatedAt"] = now_ms()
+    save_character(character)
+    return jsonify(character)
+
+
+def public_media(m):
+    return {"id": m["_id"], "createdBy": m.get("createdBy"), "createdAt": m.get("createdAt"), "size": m.get("size")}
+
+
+@app.get("/api/characters/<char_id>/media")
+@login_required
+def list_media(char_id):
+    editable_character(char_id)
+    items = db().character_media.find({"characterId": char_id}, {"data": 0}).sort("createdAt", 1)
+    return jsonify([public_media(m) for m in items])
+
+
+@app.post("/api/characters/<char_id>/media")
+@login_required
+@write_access_required
+def add_media(char_id):
+    editable_character(char_id)
+    if db().character_media.count_documents({"characterId": char_id}) >= MAX_MEDIA_PER_CHARACTER:
+        return jsonify({"error": "Trop d'images pour ce personnage : supprimes-en d'abord."}), 409
+    match = MEDIA_DATA_URL_RE.match((request.get_json(force=True, silent=True) or {}).get("dataUrl") or "")
+    if not match:
+        return jsonify({"error": "Format d'image non pris en charge (PNG, JPEG, WebP ou GIF)."}), 400
+    try:
+        data = base64.b64decode(match.group(2), validate=True)
+    except (ValueError, TypeError):
+        return jsonify({"error": "Image illisible."}), 400
+    if len(data) > MAX_MEDIA_BYTES:
+        return jsonify({"error": "Image trop lourde (8 Mo maximum)."}), 400
+    media = {
+        "_id": uuid.uuid4().hex,
+        "characterId": char_id,
+        "mime": match.group(1),
+        "data": Binary(data),
+        "size": len(data),
+        "createdBy": session["username"],
+        "createdAt": now_ms(),
+    }
+    db().character_media.insert_one(media)
+    return jsonify(public_media(media)), 201
+
+
+@app.delete("/api/characters/<char_id>/media/<media_id>")
+@login_required
+@write_access_required
+def delete_media(char_id, media_id):
+    editable_character(char_id)
+    result = db().character_media.delete_one({"_id": media_id, "characterId": char_id})
+    if not result.deleted_count:
+        abort(404)
+    return "", 204
+
+
+@app.get("/api/media/<media_id>")
+@login_required
+def get_media(media_id):
+    media = db().character_media.find_one({"_id": media_id})
+    if not media:
+        abort(404)
+    character = find_character(media["characterId"])
+    if not character or not can_view_character(character, session.get("username")):
+        abort(404)
+    resp = app.response_class(bytes(media["data"]), mimetype=media["mime"])
+    resp.headers["Cache-Control"] = "private, max-age=31536000, immutable"
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    return resp
 
 
 @app.get("/api/mascot-config")

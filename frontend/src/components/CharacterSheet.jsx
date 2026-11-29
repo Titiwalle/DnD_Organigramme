@@ -38,7 +38,7 @@ export default function CharacterSheet({ character, readOnly, onSave }) {
   const [d20Input, setD20Input] = useState('');
   const [lastRoll, setLastRoll] = useState(null);
 
-  const calc = computeSheet(character.sheet);
+  const calc = computeSheet(character.sheet, character.equipment);
   const { sheet } = calc;
   const d20 = (() => {
     const n = parseInt(d20Input, 10);
@@ -78,7 +78,7 @@ export default function CharacterSheet({ character, readOnly, onSave }) {
 
   const keyStats = [
     { label: 'Maîtrise', value: signed(calc.pb) },
-    { label: "Classe d'armure", value: sheet.ca ?? '—' },
+    { label: calc.bonus.ca ? `Classe d'armure (${signed(calc.bonus.ca)} objets)` : "Classe d'armure", value: calc.ca ?? '—' },
     { label: 'PV max', value: sheet.pvMax ?? '—' },
     { label: 'Initiative', value: signed(calc.initiative), roll: ['Initiative', calc.initiative] },
     { label: 'Perception passive', value: calc.passivePerception ?? '—' }

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ClassIcon } from '../icons.jsx';
-import { hasSheet, normalizeSheet } from '../dnd.js';
+import { computeSheet, hasSheet, normalizeSheet } from '../dnd.js';
+import { CharacterEquipment, CharacterMedia, CharacterRelations } from './CharacterExtras.jsx';
 import CharacterForm from './CharacterForm.jsx';
 import CharacterSheet from './CharacterSheet.jsx';
 
@@ -31,6 +32,11 @@ export default function CharacterDetail({
   affectationSuggestions,
   roleSuggestions,
   roles = [],
+  characters = [],
+  relationTypes = [],
+  onCharacterChange,
+  onOpenCharacter,
+  showToast,
   readOnly
 }) {
   const [editingGeneral, setEditingGeneral] = useState(false);
@@ -40,6 +46,7 @@ export default function CharacterDetail({
   const roleColor = roleColorFor(roles, character.role);
   const sheet = normalizeSheet(character.sheet);
   const filled = hasSheet(character.sheet);
+  const calc = computeSheet(character.sheet, character.equipment);
   // « Artificier (Alchimiste) · Modron · Niveau 5 »
   const subtitle = [
     sheet.sousClasse ? `${classLabel(character)} (${sheet.sousClasse})` : classLabel(character),
@@ -80,7 +87,7 @@ export default function CharacterDetail({
               <p className="detail-name">{character.name}</p>
               <p className="detail-subtitle">{subtitle}</p>
               <div className="detail-tags">
-                {filled && sheet.ca != null && <span className="stat-chip" title="Classe d'armure">🛡 CA {sheet.ca}</span>}
+                {filled && calc.ca != null && <span className="stat-chip" title="Classe d'armure (objets équipés compris)">🛡 CA {calc.ca}</span>}
                 {filled && sheet.pvMax != null && <span className="stat-chip" title="Points de vie max">♥ PV {sheet.pvMax}</span>}
                 <span className="badge" style={{ borderColor: roleColor, color: roleColor }}>
                   {character.role}
@@ -106,12 +113,27 @@ export default function CharacterDetail({
             <button role="tab" aria-selected={tab === 'stats'} className={tab === 'stats' ? 'active' : ''} onClick={() => setTab('stats')}>
               Caractéristiques{!filled && <span className="tab-dot" title="À remplir">•</span>}
             </button>
+            <button role="tab" aria-selected={tab === 'relations'} className={tab === 'relations' ? 'active' : ''} onClick={() => setTab('relations')}>
+              Relations
+            </button>
+            <button role="tab" aria-selected={tab === 'equipement'} className={tab === 'equipement' ? 'active' : ''} onClick={() => setTab('equipement')}>
+              Équipement
+            </button>
+            <button role="tab" aria-selected={tab === 'media'} className={tab === 'media' ? 'active' : ''} onClick={() => setTab('media')}>
+              Média
+            </button>
           </div>
         )}
 
-        <div className={`detail-body ${tab === 'stats' && !editingGeneral ? 'single' : ''}`}>
+        <div className={`detail-body ${tab !== 'recit' && !editingGeneral ? 'single' : ''}`}>
           {!editingGeneral && tab === 'stats' ? (
             <CharacterSheet character={character} readOnly={readOnly} onSave={onUpdateSheet} />
+          ) : !editingGeneral && tab === 'relations' ? (
+            <CharacterRelations character={character} characters={characters} relationTypes={relationTypes} onOpenCharacter={onOpenCharacter} />
+          ) : !editingGeneral && tab === 'equipement' ? (
+            <CharacterEquipment character={character} readOnly={readOnly} onChange={onCharacterChange} showToast={showToast} />
+          ) : !editingGeneral && tab === 'media' ? (
+            <CharacterMedia character={character} readOnly={readOnly} onChange={onCharacterChange} showToast={showToast} />
           ) : editingGeneral ? (
             <div style={{ gridColumn: '1 / -1' }}>
               <CharacterForm
