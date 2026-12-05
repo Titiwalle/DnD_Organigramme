@@ -1169,6 +1169,108 @@ def update_equipment(char_id):
     return jsonify(character)
 
 
+# ---------- Fiche : ressources (emplacements de sorts, compteurs) et sorts ----------
+
+MAX_COUNTERS = 30
+MAX_SPELLS = 300
+RESET_KINDS = ("short", "long", "none")
+SPELL_ATTACKS = ("none", "attack", "save")
+
+
+def _txt(value, limit):
+    return str(value or "").strip()[:limit]
+
+
+def clean_resources(raw):
+    """Emplacements de sorts par niveau (max = None : calculé d'après la classe) et compteurs
+    (Forme sauvage, Infusions, Rage, Ki…), chacun avec ce qui est déjà utilisé."""
+    raw = raw if isinstance(raw, dict) else {}
+    slots_raw = raw.get("slots") if isinstance(raw.get("slots"), dict) else {}
+    slots = {}
+    for lvl in range(1, 10):
+        item = slots_raw.get(str(lvl))
+        if not isinstance(item, dict):
+            continue
+        slots[str(lvl)] = {"max": _int_in(item.get("max"), 0, 20), "used": _int_in(item.get("used"), 0, 20) or 0}
+    counters = []
+    for item in (raw.get("counters") or [])[:MAX_COUNTERS]:
+        if not isinstance(item, dict):
+            continue
+        builtin = item.get("builtin") if item.get("builtin") in ("wildshape", "infusions") else None
+        name = _txt(item.get("name"), 60)
+        if not name and not builtin:
+            continue
+        counters.append({
+            "id": _txt(item.get("id") or uuid.uuid4().hex[:10], 20),
+            "name": name,
+            "builtin": builtin,
+            "max": _int_in(item.get("max"), 0, 99),
+            "used": _int_in(item.get("used"), 0, 99) or 0,
+            "reset": item.get("reset") if item.get("reset") in RESET_KINDS else "long",
+        })
+    return {"slots": slots, "counters": counters}
+
+
+def clean_spell(item):
+    name = _txt(item.get("name"), 100)
+    if not name:
+        return None
+    scaling = item.get("scaling") if isinstance(item.get("scaling"), dict) else {}
+    spell = {
+        "id": _txt(item.get("id") or uuid.uuid4().hex[:10], 20),
+        "srd": _txt(item.get("srd"), 60) or None,
+        "name": name,
+        "nameEn": _txt(item.get("nameEn"), 100),
+        "level": _int_in(item.get("level"), 0, 9) or 0,
+        "school": _txt(item.get("school"), 40),
+        "castingTime": _txt(item.get("castingTime"), 160),
+        "range": _txt(item.get("range"), 80),
+        "v": bool(item.get("v")),
+        "s": bool(item.get("s")),
+        "m": bool(item.get("m")),
+        "material": _txt(item.get("material"), 300),
+        "duration": _txt(item.get("duration"), 80),
+        "concentration": bool(item.get("concentration")),
+        "ritual": bool(item.get("ritual")),
+        "prepared": bool(item.get("prepared")),
+        "description": _txt(item.get("description"), 8000),
+        "higherLevel": _txt(item.get("higherLevel"), 2000),
+        "attack": item.get("attack") if item.get("attack") in SPELL_ATTACKS else "none",
+        "saveAbility": item.get("saveAbility") if item.get("saveAbility") in ABILITIES else "",
+        "onSave": "half" if item.get("onSave") == "half" else "none",
+        "dice": _txt(item.get("dice"), 40),
+        "damageType": _txt(item.get("damageType"), 30),
+        "heal": bool(item.get("heal")),
+        "scaling": {str(k): _txt(v, 40) for k, v in list(scaling.items())[:20] if _int_in(k, 0, 20) is not None},
+        "scalingBy": item.get("scalingBy") if item.get("scalingBy") in ("slot", "character") else None,
+    }
+    return spell
+
+
+@app.put("/api/characters/<char_id>/resources")
+@login_required
+@write_access_required
+def update_resources(char_id):
+    character = editable_character(char_id)
+    character["resources"] = clean_resources(request.get_json(force=True, silent=True))
+    character["updatedAt"] = now_ms()
+    save_character(character)
+    return jsonify(character)
+
+
+@app.put("/api/characters/<char_id>/spells")
+@login_required
+@write_access_required
+def update_spells(char_id):
+    character = editable_character(char_id)
+    raw = (request.get_json(force=True, silent=True) or {}).get("spells") or []
+    spells = [sp for sp in (clean_spell(i) for i in raw[:MAX_SPELLS] if isinstance(i, dict)) if sp]
+    character["spells"] = spells
+    character["updatedAt"] = now_ms()
+    save_character(character)
+    return jsonify(character)
+
+
 @app.put("/api/characters/<char_id>/avatar")
 @login_required
 @write_access_required

@@ -100,6 +100,8 @@ export const api = {
     request('/characters', { method: 'POST', body: JSON.stringify(data) }),
   updateCharacter: (id, data) =>
     request(`/characters/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  updateResources: (id, resources) => request(`/characters/${id}/resources`, { method: 'PUT', body: JSON.stringify(resources) }),
+  updateSpells: (id, spells) => request(`/characters/${id}/spells`, { method: 'PUT', body: JSON.stringify({ spells }) }),
   updateSheet: (id, sheet) =>
     request(`/characters/${id}/sheet`, { method: 'PUT', body: JSON.stringify(sheet) }),
   deleteCharacter: (id) =>

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ClassIcon } from '../icons.jsx';
 import { computeSheet, hasSheet, normalizeSheet } from '../dnd.js';
 import { CharacterEquipment, CharacterMedia, CharacterRelations } from './CharacterExtras.jsx';
+import { CharacterResources, CharacterSpells } from './CharacterMagic.jsx';
 import CharacterForm from './CharacterForm.jsx';
 import CharacterSheet from './CharacterSheet.jsx';
 
@@ -113,6 +114,9 @@ export default function CharacterDetail({
             <button role="tab" aria-selected={tab === 'stats'} className={tab === 'stats' ? 'active' : ''} onClick={() => setTab('stats')}>
               Caractéristiques{!filled && <span className="tab-dot" title="À remplir">•</span>}
             </button>
+            <button role="tab" aria-selected={tab === 'sorts'} className={tab === 'sorts' ? 'active' : ''} onClick={() => setTab('sorts')}>
+              Sorts{(character.spells || []).length > 0 && <span className="tab-count">{character.spells.length}</span>}
+            </button>
             <button role="tab" aria-selected={tab === 'relations'} className={tab === 'relations' ? 'active' : ''} onClick={() => setTab('relations')}>
               Relations
             </button>
@@ -127,7 +131,12 @@ export default function CharacterDetail({
 
         <div className={`detail-body ${tab !== 'recit' && !editingGeneral ? 'single' : ''}`}>
           {!editingGeneral && tab === 'stats' ? (
-            <CharacterSheet character={character} readOnly={readOnly} onSave={onUpdateSheet} />
+            <div>
+              <CharacterSheet character={character} readOnly={readOnly} onSave={onUpdateSheet} />
+              <CharacterResources character={character} readOnly={readOnly} onChange={onCharacterChange} showToast={showToast} />
+            </div>
+          ) : !editingGeneral && tab === 'sorts' ? (
+            <CharacterSpells character={character} readOnly={readOnly} onChange={onCharacterChange} showToast={showToast} />
           ) : !editingGeneral && tab === 'relations' ? (
             <CharacterRelations character={character} characters={characters} relationTypes={relationTypes} onOpenCharacter={onOpenCharacter} />
           ) : !editingGeneral && tab === 'equipement' ? (

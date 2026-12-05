@@ -139,3 +139,121 @@ export function rollD20() {
   crypto.getRandomValues(buf);
   return (buf[0] % 20) + 1;
 }
+
+// ------------------------------------------------------------------ Ressources
+
+/** Emplacements de sorts d'un lanceur complet, par niveau de personnage (index 0 = niveau 1). */
+const FULL_CASTER_SLOTS = [
+  [2], [3], [4, 2], [4, 3], [4, 3, 2], [4, 3, 3], [4, 3, 3, 1], [4, 3, 3, 2], [4, 3, 3, 3, 1], [4, 3, 3, 3, 2],
+  [4, 3, 3, 3, 2, 1], [4, 3, 3, 3, 2, 1], [4, 3, 3, 3, 2, 1, 1], [4, 3, 3, 3, 2, 1, 1], [4, 3, 3, 3, 2, 1, 1, 1],
+  [4, 3, 3, 3, 2, 1, 1, 1], [4, 3, 3, 3, 2, 1, 1, 1, 1], [4, 3, 3, 3, 3, 1, 1, 1, 1], [4, 3, 3, 3, 3, 2, 1, 1, 1],
+  [4, 3, 3, 3, 3, 2, 2, 1, 1]
+];
+const FULL_CASTERS = ['Barde', 'Clerc', 'Druide', 'Ensorceleur', 'Magicien'];
+const HALF_CASTERS = ['Paladin', 'Ranger'];
+
+/** Emplacements calculés d'après la classe et le niveau : { 1: 4, 2: 3, … } (vide si la classe ne lance pas de sorts). */
+export function autoSpellSlots(classe, level) {
+  const out = {};
+  if (!isNum(level) || level < 1) return out;
+  let row = null;
+  if (FULL_CASTERS.includes(classe)) row = FULL_CASTER_SLOTS[level - 1];
+  else if (classe === 'Artificier') row = FULL_CASTER_SLOTS[Math.ceil(level / 2) - 1];
+  else if (HALF_CASTERS.includes(classe) && level >= 2) row = FULL_CASTER_SLOTS[Math.ceil(level / 2) - 1];
+  else if (classe === 'Occultiste') {
+    // Magie de pacte : peu d'emplacements, tous du même niveau, rechargés au repos court.
+    const count = level >= 17 ? 4 : level >= 11 ? 3 : level >= 2 ? 2 : 1;
+    const slotLevel = Math.min(5, Math.ceil(level / 2));
+    out[slotLevel] = count;
+    return out;
+  }
+  (row || []).forEach((n, i) => {
+    out[i + 1] = n;
+  });
+  return out;
+}
+
+/** Compteurs propres à la classe : Forme sauvage (druide), Objets infusés (artificier). */
+export const BUILTIN_COUNTERS = {
+  wildshape: { name: 'Forme sauvage', reset: 'short', classe: 'Druide', max: (lvl) => (lvl >= 2 ? 2 : 0) },
+  infusions: {
+    name: 'Objets infusés',
+    reset: 'long',
+    classe: 'Artificier',
+    max: (lvl) => (lvl >= 18 ? 6 : lvl >= 14 ? 5 : lvl >= 10 ? 4 : lvl >= 6 ? 3 : lvl >= 2 ? 2 : 0)
+  }
+};
+
+/** Ressources prêtes à afficher : emplacements 1-9 (max auto ou forcé) et compteurs (ceux de la classe d'abord). */
+export function resolveResources(character) {
+  const res = character.resources || {};
+  const level = normalizeSheet(character.sheet).niveau;
+  const auto = autoSpellSlots(character.classe, level);
+  const slots = [];
+  for (let l = 1; l <= 9; l++) {
+    const saved = (res.slots || {})[l] || {};
+    const autoMax = auto[l] || 0;
+    const max = isNum(saved.max) ? saved.max : autoMax;
+    slots.push({ level: l, max, autoMax, forced: isNum(saved.max), used: Math.min(saved.used || 0, max) });
+  }
+  const counters = [];
+  for (const [key, def] of Object.entries(BUILTIN_COUNTERS)) {
+    const saved = (res.counters || []).find((c) => c.builtin === key);
+    const autoMax = isNum(level) ? def.max(level) : 0;
+    if (character.classe !== def.classe && !saved) continue;
+    const max = saved && isNum(saved.max) ? saved.max : autoMax;
+    counters.push({
+      id: saved ? saved.id : key,
+      builtin: key,
+      name: def.name,
+      max,
+      autoMax,
+      forced: !!(saved && isNum(saved.max)),
+      used: Math.min(saved ? saved.used : 0, max),
+      reset: def.reset
+    });
+  }
+  for (const c of res.counters || []) {
+    if (c.builtin) continue;
+    counters.push({ ...c, max: c.max || 0, used: Math.min(c.used || 0, c.max || 0) });
+  }
+  return { slots, counters, pactMagic: character.classe === 'Occultiste' };
+}
+
+/** Repassage au format enregistré (seules les valeurs utiles sont gardées). */
+export function serializeResources(resolved) {
+  const slots = {};
+  for (const s of resolved.slots) {
+    if (s.forced || s.used) slots[s.level] = { max: s.forced ? s.max : null, used: s.used };
+  }
+  const counters = resolved.counters.map((c) => ({
+    id: c.id,
+    name: c.builtin ? '' : c.name,
+    builtin: c.builtin || null,
+    max: c.builtin ? (c.forced ? c.max : null) : c.max,
+    used: c.used,
+    reset: c.reset
+  }));
+  return { slots, counters };
+}
+
+// ------------------------------------------------------------------ Sorts
+
+export const SPELL_SCHOOLS = ['Abjuration', 'Divination', 'Enchantement', 'Évocation', 'Illusion', 'Invocation', 'Nécromancie', 'Transmutation', 'Conjuration'];
+
+export function spellLevelLabel(level) {
+  return level === 0 ? 'Tour de magie' : `Niveau ${level}`;
+}
+
+export function spellComponents(sp) {
+  return [sp.v && 'V', sp.s && 'S', sp.m && 'M'].filter(Boolean).join(', ');
+}
+
+/** Dés du sort pour ce personnage : les tours de magie grandissent avec le niveau du personnage. */
+export function spellDice(sp, characterLevel) {
+  if (sp.scalingBy === 'character' && sp.scaling && isNum(characterLevel)) {
+    const keys = Object.keys(sp.scaling).map(Number).filter((k) => k <= characterLevel).sort((a, b) => a - b);
+    if (keys.length) return sp.scaling[keys[keys.length - 1]];
+  }
+  return sp.dice || '';
+}
