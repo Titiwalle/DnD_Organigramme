@@ -61,3 +61,4 @@ def ensure_indexes():
     db.game_images.create_index("sceneId")
     db.character_media.create_index("characterId")
     db.enemies.create_index("name")
+    db.duels.create_index("updatedAt")

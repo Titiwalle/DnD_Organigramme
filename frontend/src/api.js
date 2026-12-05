@@ -30,6 +30,13 @@ export const api = {
   updateEnemySheet: (id, sheet) => request(`/game/enemies/${id}/sheet`, { method: 'PUT', body: JSON.stringify(sheet) }),
   deleteEnemy: (id) => request(`/game/enemies/${id}`, { method: 'DELETE' }),
 
+  // ---- Onglet Test : duels 1 contre 1 ----
+  getDuels: () => request('/duels'),
+  createDuel: (a, b) => request('/duels', { method: 'POST', body: JSON.stringify({ a, b }) }),
+  getDuel: (id, v) => request(`/duels/${id}${v ? `?v=${encodeURIComponent(v)}` : ''}`),
+  duelAction: (id, body) => request(`/duels/${id}/action`, { method: 'POST', body: JSON.stringify(body) }),
+  deleteDuel: (id) => request(`/duels/${id}`, { method: 'DELETE' }),
+
   // ---- Onglet Jeu ----
   getScenes: () => request('/game/scenes'),
   createScene: (name) => request('/game/scenes', { method: 'POST', body: JSON.stringify({ name }) }),

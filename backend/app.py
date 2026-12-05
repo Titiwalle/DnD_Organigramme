@@ -1465,6 +1465,11 @@ import game  # noqa: E402
 
 app.register_blueprint(game.bp)
 
+# Onglet Test : duel 1 contre 1.
+import duel  # noqa: E402
+
+app.register_blueprint(duel.bp)
+
 
 if __name__ == "__main__":
     # Développement uniquement. En production : gunicorn (voir Dockerfile).
