@@ -430,7 +430,7 @@ function SpellForm({ initial, onSubmit, onCancel }) {
 const SRD_CLASSES = ['Barde', 'Clerc', 'Druide', 'Ensorceleur', 'Magicien', 'Occultiste', 'Paladin', 'Ranger'];
 
 /** Choix d'un sort du SRD 5.1 (données chargées seulement quand on ouvre la fenêtre). */
-function SrdPicker({ character, known, onPick, onCancel }) {
+function SrdPicker({ character, known, onPick, onManual, onCancel }) {
   const [data, setData] = useState(null);
   const [q, setQ] = useState('');
   const [level, setLevel] = useState('all');
@@ -440,16 +440,19 @@ function SrdPicker({ character, known, onPick, onCancel }) {
     import('../data/srd-spells.json').then((m) => setData(m.default));
   }, []);
 
-  const results = useMemo(() => {
-    if (!data) return [];
-    const norm = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-    const needle = norm(q.trim());
-    return data.filter(
-      (sp) =>
-        (level === 'all' || sp.level === Number(level)) &&
-        (cls === 'all' || sp.classes.includes(cls)) &&
-        (!needle || norm(sp.name).includes(needle) || norm(sp.nameEn).includes(needle))
-    );
+  const { results, nameMatches } = useMemo(() => {
+    if (!data) return { results: [], nameMatches: 0 };
+    const norm = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[’']/g, ' ').toLowerCase();
+    // Chaque mot cherché doit apparaître dans le nom français ou anglais (« stone magic » trouve « Magic Stone »).
+    const words = norm(q.trim()).split(/\s+/).filter(Boolean);
+    const byName = data.filter((sp) => {
+      const hay = `${norm(sp.name)} ${norm(sp.nameEn)} ${norm(sp.srd.replace(/-/g, ' '))}`;
+      return words.every((w) => hay.includes(w));
+    });
+    return {
+      nameMatches: byName.length,
+      results: byName.filter((sp) => (level === 'all' || sp.level === Number(level)) && (cls === 'all' || sp.classes.includes(cls)))
+    };
   }, [data, q, level, cls]);
 
   return (
@@ -477,7 +480,38 @@ function SrdPicker({ character, known, onPick, onCancel }) {
         </div>
         <div className="srd-list">
           {!data && <p className="game-empty">Chargement des sorts…</p>}
-          {data && !results.length && <p className="game-empty">Aucun sort ne correspond.</p>}
+          {data && !results.length && (
+            <div className="srd-empty">
+              {nameMatches > 0 ? (
+                <>
+                  <p>
+                    {nameMatches} sort{nameMatches > 1 ? 's' : ''} du SRD correspond{nameMatches > 1 ? 'ent' : ''} à ce nom, mais pas au niveau ou à la classe
+                    choisis.
+                  </p>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => {
+                      setLevel('all');
+                      setCls('all');
+                    }}
+                  >
+                    Retirer les filtres
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p>
+                    {q.trim() ? `« ${q.trim()} » n'est pas dans le SRD 5.1` : 'Aucun sort ne correspond'}. Le SRD ne contient que les sorts libres du
+                    Manuel des joueurs : ceux du Xanathar, de Tasha ou d'Elemental Evil (Catapulte, Pierre magique…) sont à saisir à la main.
+                  </p>
+                  <button type="button" className="btn btn-primary btn-sm" onClick={() => onManual(q.trim())}>
+                    + Saisir {q.trim() ? `« ${q.trim()} »` : 'un sort'} à la main
+                  </button>
+                </>
+              )}
+            </div>
+          )}
           {results.slice(0, 120).map((sp) => (
             <button key={sp.srd} type="button" className="srd-item" onClick={() => onPick(sp)}>
               <span className="srd-item-name">
@@ -659,6 +693,10 @@ export function CharacterSpells({ character, readOnly, onChange, showToast }) {
           character={character}
           known={known}
           onCancel={() => setPicking(false)}
+          onManual={(name) => {
+            setPicking(false);
+            setEditing({ ...emptySpell(), name });
+          }}
           onPick={(sp) => {
             setPicking(false);
             const { classes, ...rest } = sp;
